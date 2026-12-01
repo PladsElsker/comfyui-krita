@@ -334,7 +334,14 @@ function setNodeMetadataValue(node, widget, value) {
     // enabled. Calling it here is necessary for websocket-originated updates,
     // which do not originate from a canvas mouse/key event.
     if(node.type === KRITA_LOAD_IMAGE_NODE_TYPE) {
-        getComfyWorkflowStore()?.activeWorkflow?.changeTracker?.captureCanvasState?.();
+        const changeTracker = getComfyWorkflowStore()?.activeWorkflow?.changeTracker;
+        const graphCanBeSerialized = getGraphNodesRecursive().every(
+            graphNode => typeof graphNode.serialize === "function"
+        );
+
+        // Canvas serialization is only safe for actual LiteGraph nodes. This
+        // also avoids invoking ComfyUI's serializer during partial graph setup.
+        if(graphCanBeSerialized) changeTracker?.captureCanvasState?.();
     }
 }
 
