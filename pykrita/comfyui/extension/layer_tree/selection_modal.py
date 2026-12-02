@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
-from PyQt5.QtCore import QEvent, QModelIndex, QSize, Qt, QTimer
+from PyQt5.QtCore import QEvent, QModelIndex, Qt, QTimer
 from PyQt5.QtGui import QIcon, QPainter, QPalette, QPen, QPixmap
 from PyQt5.QtWidgets import (
     QAbstractItemView,
@@ -10,7 +10,6 @@ from PyQt5.QtWidgets import (
     QDialogButtonBox,
     QLabel,
     QLineEdit,
-    QStyle,
     QStyledItemDelegate,
     QStyleOptionViewItem,
     QTreeWidget,
@@ -545,10 +544,10 @@ class InsertionPositionDialog(QDialog):
                 self._line_delegate.set_preview_line(line)
             elif event.type() == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
                 target = self._target_at(event.pos())
-                self._selected_position = (target[0], target[1]) if target is not None else None
-                selected_line = self._line_for_position(*self._selected_position) if self._selected_position is not None else None
-                self._line_delegate.set_selected_line(selected_line)
-                self._ok_button.setEnabled(self.selected_path() is not None)
+                if target is not None:
+                    self._selected_position = (target[0], target[1])
+                    self._line_delegate.set_selected_line(self._line_for_position(*self._selected_position))
+                    self._ok_button.setEnabled(self.selected_path() is not None)
                 return True
 
         return super().eventFilter(watched, event)
