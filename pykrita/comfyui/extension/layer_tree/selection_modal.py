@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
-from PyQt5.QtCore import QModelIndex, QSize, Qt, QTimer
+from PyQt5.QtCore import QEvent, QModelIndex, QSize, Qt, QTimer
 from PyQt5.QtGui import QIcon, QPainter, QPalette, QPen, QPixmap
 from PyQt5.QtWidgets import (
     QAbstractItemView,
@@ -231,6 +231,19 @@ class LayerSelectionDialog(QDialog):
         except (AttributeError, RuntimeError):
             return QIcon()
 
+    def _on_item_entered(self, item: QTreeWidgetItem, _column: int) -> None:
+        if item.data(0, INSERTION_POSITION_ROLE):
+            self._line_delegate.set_hovered_layer(str(item.data(0, Qt.ItemDataRole.UserRole)))
+            return
+
+        layer_id = item.data(0, LAYER_NODE_ROLE)
+        self._line_delegate.set_hovered_layer(str(layer_id) if layer_id is not None else None)
+
+    def eventFilter(self, watched: object, event: QEvent) -> bool:
+        if watched is self.tree.viewport() and event.type() == QEvent.Type.Leave:
+            self._line_delegate.set_hovered_layer(None)
+        return super().eventFilter(watched, event)
+
     def _restore_selection(self) -> None:
         normalized_ids = {str(node.uniqueId()) for node in self._normalized_nodes(self._selected_ids)}
         for node_id in normalized_ids:
@@ -268,18 +281,31 @@ class LayerSelectionDialog(QDialog):
 
 
 INSERTION_POSITION_ROLE = Qt.ItemDataRole.UserRole + 1
+LAYER_NODE_ROLE = Qt.ItemDataRole.UserRole + 2
 INSERTION_ROW_HEIGHT = 10
 
 
 class InsertionLineDelegate(QStyledItemDelegate):
     """Render insertion rows as thin, hover-highlighted gaps between layers."""
 
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._hovered_layer_id: str | None = None
+
+    def set_hovered_layer(self, layer_id: str | None) -> None:
+        if self._hovered_layer_id == layer_id:
+            return
+        self._hovered_layer_id = layer_id
+        if self.parent() is not None:
+            self.parent().viewport().update()
+
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex) -> None:
         if not index.data(INSERTION_POSITION_ROLE):
             super().paint(painter, option, index)
             return
 
-        hovered = bool(option.state & QStyle.State_MouseOver)
+        layer_id = index.data(Qt.ItemDataRole.UserRole)
+        hovered = bool(option.state & QStyle.State_MouseOver) or str(layer_id) == self._hovered_layer_id
         selected = bool(option.state & QStyle.State_Selected)
         painter.save()
         if hovered or selected:
@@ -355,8 +381,11 @@ class InsertionPositionDialog(QDialog):
         self.tree.setMouseTracking(True)
         self.tree.viewport().setMouseTracking(True)
         self.tree.viewport().setAttribute(Qt.WidgetAttribute.WA_Hover, True)
-        self.tree.setItemDelegateForColumn(0, InsertionLineDelegate(self.tree))
+        self.tree.viewport().installEventFilter(self)
+        self._line_delegate = InsertionLineDelegate(self.tree)
+        self.tree.setItemDelegateForColumn(0, self._line_delegate)
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.tree.itemEntered.connect(self._on_item_entered)
         self.tree.itemDoubleClicked.connect(self._accept_on_double_click)
         layout.addWidget(self.tree, 1)
 
@@ -444,6 +473,7 @@ class InsertionPositionDialog(QDialog):
         node_item.setToolTip(0, f"{node.name()} — {node.type()}")
         node_item.setIcon(0, self._thumbnail_icon(node))
         node_item.setData(0, Qt.ItemDataRole.UserRole, None)
+        node_item.setData(0, LAYER_NODE_ROLE, node_id)
         node_item.setFlags(node_item.flags() & ~Qt.ItemFlag.ItemIsSelectable)
         node_item.setSizeHint(0, QSize(0, THUMBNAIL_SIZE + 4))
         self._items_by_id[node_id] = node_item
