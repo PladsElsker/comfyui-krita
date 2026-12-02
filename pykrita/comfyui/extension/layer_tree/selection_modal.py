@@ -65,6 +65,7 @@ class LayerSelectionDialog(QDialog):
         self.document = document
         self.mode = mode
         self._selected_ids = set(selected_ids or [])
+        self._original_selected_ids: tuple[str, ...] = ()
         self.allow_empty = allow_empty
         self._items_by_id: dict[str, QTreeWidgetItem] = {}
 
@@ -97,6 +98,7 @@ class LayerSelectionDialog(QDialog):
             QAbstractItemView.SelectionMode.SingleSelection if mode == "single" else QAbstractItemView.SelectionMode.ExtendedSelection
         )
         self.tree.itemDoubleClicked.connect(self._accept_on_double_click)
+        self.tree.itemSelectionChanged.connect(self._update_ok_button)
         layout.addWidget(self.tree, 1)
 
         buttons = QDialogButtonBox(
@@ -116,10 +118,42 @@ class LayerSelectionDialog(QDialog):
         self._ok_button.setEnabled(False)
         self._population_timer.start(0)
 
+    def _normalized_nodes(self, selected_ids: set[str]) -> list[Node]:
+        """Return selected nodes in stack order, omitting descendants of selected groups."""
+        nodes = iter_layer_nodes(self.document.rootNode())
+        normalized: list[Node] = []
+        for node in nodes:
+            node_id = str(node.uniqueId())
+            if node_id not in selected_ids:
+                continue
+
+            ancestor = node.parentNode()
+            while ancestor is not None:
+                if str(ancestor.uniqueId()) in selected_ids:
+                    break
+                ancestor = ancestor.parentNode()
+            else:
+                normalized.append(node)
+
+        return normalized
+
     def selected_nodes(self) -> list[Node]:
-        selected_ids = {str(item.data(0, Qt.ItemDataRole.UserRole)) for item in self.tree.selectedItems()}
-        # Preserve the document's layer-stack order, independent of click order.
-        return [node for node in iter_layer_nodes(self.document.rootNode()) if str(node.uniqueId()) in selected_ids]
+        selected_ids = {
+            node_id
+            for item in self.tree.selectedItems()
+            if (node_id := item.data(0, Qt.ItemDataRole.UserRole)) is not None
+        }
+        return self._normalized_nodes(selected_ids)
+
+    def _update_ok_button(self) -> None:
+        if not self._population_complete:
+            self._ok_button.setEnabled(False)
+            return
+
+        current_ids = tuple(str(node.uniqueId()) for node in self.selected_nodes())
+        changed = current_ids != self._original_selected_ids
+        has_selection = bool(current_ids) or self.allow_empty
+        self._ok_button.setEnabled(changed and has_selection)
 
     def accept(self) -> None:
         if not self._population_complete:
@@ -151,9 +185,13 @@ class LayerSelectionDialog(QDialog):
             return
 
         self._restore_selection()
+        self._original_selected_ids = tuple(
+            str(node.uniqueId()) for node in self._normalized_nodes(self._selected_ids)
+        )
         self._population_complete = True
-        self._ok_button.setEnabled(True)
+        self._ok_button.setEnabled(False)
         self.search_input.setEnabled(True)
+        self._update_ok_button()
 
     def reject(self) -> None:
         self._population_timer.stop()
@@ -191,11 +229,19 @@ class LayerSelectionDialog(QDialog):
             return QIcon()
 
     def _restore_selection(self) -> None:
-        for node_id in self._selected_ids:
+        normalized_ids = {
+            str(node.uniqueId()) for node in self._normalized_nodes(self._selected_ids)
+        }
+        for node_id in normalized_ids:
             item = self._items_by_id.get(node_id)
-            if item is not None and item.flags() & Qt.ItemFlag.ItemIsSelectable:
-                item.setSelected(True)
-                self.tree.setCurrentItem(item)
+            if item is None or not item.flags() & Qt.ItemFlag.ItemIsSelectable:
+                continue
+
+            item.setSelected(True)
+            parent_item = item.parent()
+            while parent_item is not None:
+                parent_item.setExpanded(True)
+                parent_item = parent_item.parent()
 
     def _filter_items(self, text: str) -> None:
         query = text.casefold().strip()
