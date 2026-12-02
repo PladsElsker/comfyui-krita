@@ -620,14 +620,33 @@ class ComfyKritaBridge(QObject):
             layer_name += f" ({notification.batch_index + 1}/{notification.batch_size})"
 
         try:
-            insert_png_image(document, image_data, state.path, layer_name)
-        except Exception as error:  # noqa: BLE001
+            inserted_node = insert_png_image(document, image_data, state.path, layer_name)
+        except Exception:  # noqa: BLE001
             LOGGER.exception(
                 "Generated image %s was fetched but could not be " "inserted into document %s",
                 notification.transfer_id,
                 state.document_id,
             )
             return
+
+        self._notify_save_image_nodes_of_insertion(document, state, inserted_node)
+
+    @staticmethod
+    def _notify_save_image_nodes_of_insertion(document: Document, state: SaveImageState, image_node: Node) -> None:
+        from . import ComfyUIExtension  # noqa: PLC0415
+
+        for docker, _window in ComfyUIExtension.get_comfyui_window_docker_pairs():
+            for node_widget in docker.node_list.node_widgets:
+                if (
+                    getattr(node_widget, "id", None) != state.id
+                    or getattr(node_widget, "type", None) != state.type
+                    or getattr(node_widget, "document", None) != document
+                ):
+                    continue
+
+                on_image_inserted = getattr(node_widget, "on_image_inserted", None)
+                if callable(on_image_inserted):
+                    on_image_inserted(state.path, image_node)
 
     @pyqtSlot(object, str)
     def _on_image_download_failed(

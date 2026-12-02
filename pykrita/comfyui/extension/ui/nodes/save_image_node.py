@@ -174,6 +174,43 @@ class SaveImageNode(ComfyUiNode):
         """Insert a generated image at the rebased structural position captured by its prompt."""
         LayerUtils.insert_node(self.document, image_node, path)
 
+    def on_image_inserted(self, request_path: list[FlatLayerToken], image_node: KritaNode) -> None:
+        """Keep the live insertion gap above an image created by this node's request."""
+        if not self._path_is_configured(self.insertion_path):
+            return
+
+        try:
+            request_position = LayerUtils.rebase_position(self.document, request_path)
+            active_position = LayerUtils.rebase_position(self.document, self.insertion_path)
+        except (RuntimeError, ValueError):
+            LOGGER.exception("Could not compare the active and completed Save Image insertion positions")
+            return
+
+        # Do not overwrite a new position the user selected while the request
+        # was running. Only advance the node when it still targets this request's gap.
+        if request_position is None or active_position != request_position:
+            return
+
+        marker_index = next(index for index, token in enumerate(request_position) if token.type == "insertion")
+        if marker_index + 1 >= len(request_position):
+            return
+        following_token = request_position[marker_index + 1]
+        if following_token.type != "layer" or str(following_token.quuid) != str(image_node.uniqueId()):
+            return
+
+        try:
+            next_position = LayerUtils.capture_insertion_position_after_node(self.document, image_node)
+        except (RuntimeError, ValueError):
+            LOGGER.exception("Could not move the Save Image insertion position above the generated image")
+            return
+
+        if next_position is None or next_position == self.insertion_path:
+            return
+
+        self.insertion_path = next_position
+        self._update_position_info(is_set=True)
+        self._consolidate_state()
+
     def _consolidate_state(self) -> None:
         if not self.insertion_path:
             return

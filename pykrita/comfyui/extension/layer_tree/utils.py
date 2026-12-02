@@ -85,6 +85,29 @@ class LayerUtils:
         tokens.insert(position_index, FlatLayerToken(quuid=None, type="insertion"))
         return tokens
 
+    @classmethod
+    def capture_insertion_position_after_node(
+        cls,
+        document: Document,
+        node: Node,
+    ) -> list[FlatLayerToken] | None:
+        """Capture the gap visually above an inserted layer."""
+        tokens = cls.to_flat_tokens(document.topLevelNodes())
+        node_id = str(node.uniqueId())
+        node_index = next(
+            (
+                index
+                for index, token in enumerate(tokens)
+                if token.type == "layer" and token.quuid is not None and str(token.quuid) == node_id
+            ),
+            None,
+        )
+        if node_index is None:
+            return None
+
+        tokens.insert(node_index + 1, FlatLayerToken(quuid=None, type="insertion"))
+        return cls.rebase_position(document, tokens)
+
     @staticmethod
     def _insertion_marker_index(path: list[FlatLayerToken]) -> int:
         marker_indices = [index for index, token in enumerate(path) if token.type == "insertion"]
