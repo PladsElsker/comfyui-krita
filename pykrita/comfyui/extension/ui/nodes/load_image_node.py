@@ -175,8 +175,6 @@ class LoadImageNode(ComfyUiNode):
     ) -> None:
         super().__init__(docker, node, STACKS_ICON, document_id)
         self.setObjectName("LoadImageNode")
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, on=True)
-        self._configure_layer_edit_style()
         self.window = window
         self.document = document
         self.layer_ids: list[str] = []
@@ -249,7 +247,6 @@ class LoadImageNode(ComfyUiNode):
             return
 
         self._modal_active = True
-        self._set_layer_editing_feedback(editing=True)
         try:
             selected_nodes = select_layers(
                 self.document,
@@ -262,7 +259,6 @@ class LoadImageNode(ComfyUiNode):
                 self._selection_accepted(selected_nodes)
         finally:
             self._modal_active = False
-            self._set_layer_editing_feedback(editing=False)
 
     def _selection_accepted(self, selected_nodes: list[KritaNode]) -> None:
         layer_ids = [str(layer.uniqueId()) for layer in selected_nodes]
@@ -273,22 +269,6 @@ class LoadImageNode(ComfyUiNode):
         layer_count = len(self.layer_ids)
         label = "layer" if layer_count == 1 else "layers"
         self.set_info_text(f"{layer_count} {label} selected")
-
-    def _configure_layer_edit_style(self) -> None:
-        self.setStyleSheet(
-            'QWidget#LoadImageNode[layerEditing="true"] {'
-            "border: 1px solid #D6A000;"
-            "border-radius: 5px;"
-            "background-color: rgba(255, 205, 64, 58);"
-            "}"
-        )
-        self.setProperty("layerEditing", False)  # noqa: FBT003
-
-    def _set_layer_editing_feedback(self, *, editing: bool) -> None:
-        self.setProperty("layerEditing", editing)
-        self.style().unpolish(self)
-        self.style().polish(self)
-        self.update()
 
     def _on_document_changed(self) -> None:
         if self._disposed:
