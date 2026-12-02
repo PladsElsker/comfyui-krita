@@ -782,3 +782,130 @@ def test__given_nested_graph_nodes_with_same_local_id__when_resolving_krita_node
         """,
     )
     assert locator_ids == ["subgraph-a:42", "subgraph-b:42", "42"]
+
+
+
+def test__given_krita_load_image_node__when_websocket_snapshot_update_arrives__then_comfyui_preview_store_is_updated(
+    default_page: Page,
+) -> None:
+    preview_state = default_page.evaluate(
+        """
+        async () => {
+            const { app } = await import('../../../scripts/app.js');
+            const workflow = await import('/extensions/comfyui-krita/workflow_actions.js');
+            const nodeOutputStore = document.getElementById("vue-app")
+                ?.__vue_app__?.config?.globalProperties?.$pinia?._s?.get?.("nodeOutput");
+            if(typeof nodeOutputStore?.setNodePreviewsByLocatorId !== "function") {
+                throw new Error("ComfyUI node preview store is unavailable");
+            }
+
+            const originalFetch = window.fetch;
+            const originalSetPreviews = nodeOutputStore.setNodePreviewsByLocatorId;
+            const previewUpdates = [];
+            const fetchUrls = [];
+            let objectUrl = null;
+            const node = {
+                id: 99153,
+                graph: app.graph,
+                type: "KritaLoadImage-15347",
+                inputs: [],
+                widgets: [
+                    { name: "document", label: "document", value: "preview-test-document" },
+                    { name: "_meta-15347", label: "_meta-15347", value: "" },
+                ],
+                onDrawBackground() {},
+                setDirtyCanvas() {},
+            };
+            app.graph.nodes.push(node);
+
+            nodeOutputStore.setNodePreviewsByLocatorId = function(locatorId, previews) {
+                previewUpdates.push({ locatorId, previews: [...previews] });
+                return originalSetPreviews.call(this, locatorId, previews);
+            };
+            window.fetch = async (input, options) => {
+                const url = String(input);
+                fetchUrls.push(url);
+                if(url.includes("/warmup")) {
+                    return new Response("{}", { status: 200 });
+                }
+                if(url.includes("/view?")) {
+                    return new Response(new Blob(["preview-pixels"], { type: "image/png" }), {
+                        status: 200,
+                        headers: { "Content-Type": "image/png" },
+                    });
+                }
+                throw new Error("Unexpected fetch in preview integration test: " + url);
+            };
+
+            try {
+                workflow.setupAdditionalWebsocketRoutes();
+                // Initialize the workflow module's ComfyUI HTTP base URL.
+                await workflow.api.get("/warmup");
+
+                const state = {
+                    id: String(node.id),
+                    type: node.type,
+                    document_id: "preview-test-document",
+                    layer_ids: ["group-1"],
+                    layer_names: ["Nested group"],
+                    snapshot_revision: "nested-child-revision",
+                    selection_generation: 3,
+                    snapshot_pending: false,
+                    placeholder: false,
+                };
+                app.api.socket.dispatchEvent(new MessageEvent("message", {
+                    data: JSON.stringify({
+                        type: "krita::nodes::update",
+                        data: {
+                            deleted: false,
+                            state,
+                            preview: {
+                                filename: "nested-group-preview.png",
+                                subfolder: "",
+                                type: "temp",
+                            },
+                        },
+                    }),
+                }));
+
+                for(let attempt = 0; attempt < 100 && previewUpdates.length === 0; attempt++) {
+                    await new Promise(resolve => setTimeout(resolve, 0));
+                }
+
+                const locatorId = workflow.getComfyNodeLocatorId(node);
+                objectUrl = node._kritaLoadImagePreviewUrl ?? null;
+                return {
+                    previewUpdates: previewUpdates.map(update => ({
+                        locatorId: update.locatorId,
+                        previewCount: update.previews.length,
+                        usesObjectUrl: update.previews[0] === objectUrl,
+                    })),
+                    locatorId,
+                    fetchedPreview: fetchUrls.some(url => url.includes("/view?")),
+                    revision: JSON.parse(node.widgets[1].value).snapshot_revision,
+                    objectUrlCreated: typeof objectUrl === "string" && objectUrl.startsWith("blob:"),
+                };
+            }
+            finally {
+                if(objectUrl) URL.revokeObjectURL(objectUrl);
+                nodeOutputStore.setNodePreviewsByLocatorId = originalSetPreviews;
+                window.fetch = originalFetch;
+                app.graph.nodes.splice(app.graph.nodes.indexOf(node), 1);
+            }
+        }
+        """,
+    )
+
+    assert preview_state == {
+        "previewUpdates": [
+            {
+                "locatorId": "99153",
+                "previewCount": 1,
+                "usesObjectUrl": True,
+            },
+        ],
+        "locatorId": "99153",
+        "fetchedPreview": True,
+        "revision": "nested-child-revision",
+        "objectUrlCreated": True,
+    }
