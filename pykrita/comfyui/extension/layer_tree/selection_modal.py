@@ -359,7 +359,7 @@ class InsertionPositionDialog(QDialog):
         }
         self._items_by_id: dict[str, QTreeWidgetItem] = {}
         self._group_ids: set[str] = set()
-        self._selected_position = self._position_from_path(
+        self._selected_position = _position_from_path(
             selected_path,
             self._tokens,
             self._above_position_indices,
@@ -547,8 +547,9 @@ class InsertionPositionDialog(QDialog):
             depth += 1
             parent = parent.parent()
 
-        branch_width = (depth + 1) * self.tree.indentation()
-        return point.x() < branch_width
+        branch_left = depth * self.tree.indentation()
+        branch_right = branch_left + self.tree.indentation()
+        return branch_left <= point.x() < branch_right
 
     def eventFilter(self, watched: object, event: QEvent) -> bool:  # noqa: N802
         if watched is self.tree.viewport():
