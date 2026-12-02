@@ -344,7 +344,7 @@ class InsertionPositionDialog(QDialog):
         node_id = str(node.uniqueId())
         if node_id in self._position_indices:
             position_item = QTreeWidgetItem(parent_item)
-            position_item.setText(0, "↳ Insert above")
+            position_item.setText(0, f"↳ Insert above {node.name()}")
             position_item.setToolTip(0, f"Insert above {node.name()}")
             position_item.setData(0, Qt.ItemDataRole.UserRole, node_id)
             self._position_items[node_id] = position_item
