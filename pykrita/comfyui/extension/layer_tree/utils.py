@@ -230,16 +230,15 @@ class LayerUtils:
         return root_path is not None and cls._try_add_child(root_path.parent, node, None)
 
     @classmethod
-    def insert_node(cls, document: Document, node: Node, path: list[FlatLayerToken]) -> None:
+    def insert_node(cls, document: Document, node: Node, path: list[FlatLayerToken]) -> bool:
         relative_path = cls.rebase_path(document, path)
-        if relative_path is not None and cls._try_add_child(relative_path.parent, node, relative_path.sibling):
-            return
-
         if relative_path is not None and relative_path.sibling is not None:
+            if cls._try_add_child(relative_path.parent, node, relative_path.sibling):
+                return True
             LOGGER.warning("Krita rejected the saved insertion position; retrying at the document root")
 
         if cls._insert_at_root(document, node):
-            return
+            return False
 
         message = "Krita rejected the generated layer insertion at its saved position and document root"
         raise RuntimeError(message)

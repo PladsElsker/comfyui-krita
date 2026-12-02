@@ -620,7 +620,9 @@ class ComfyKritaBridge(QObject):
             layer_name += f" ({notification.batch_index + 1}/{notification.batch_size})"
 
         try:
-            inserted_node = insert_png_image(document, image_data, state.path, layer_name)
+            inserted_node, inserted_at_saved_position = insert_png_image(
+                document, image_data, state.path, layer_name
+            )
         except Exception:  # noqa: BLE001
             LOGGER.exception(
                 "Generated image %s was fetched but could not be " "inserted into document %s",
@@ -629,7 +631,8 @@ class ComfyKritaBridge(QObject):
             )
             return
 
-        self._notify_save_image_nodes_of_insertion(document, state, inserted_node)
+        if inserted_at_saved_position:
+            self._notify_save_image_nodes_of_insertion(document, state, inserted_node)
 
     @staticmethod
     def _notify_save_image_nodes_of_insertion(document: Document, state: SaveImageState, image_node: Node) -> None:

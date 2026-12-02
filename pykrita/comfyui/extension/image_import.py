@@ -74,13 +74,13 @@ def insert_png_image(
     image_data: bytes,
     path: list[FlatLayerToken],
     layer_name: str,
-) -> Node:
+) -> tuple[Node, bool]:
     width, height, pixel_data = _decode_png(image_data)
     node = _create_populated_layer(document, layer_name, width, height, pixel_data)
 
     # Resolve the saved position against the current tree; an unresolvable
     # in-flight position falls back to the document root to preserve the image.
-    LayerUtils.insert_node(document, node, path)
+    inserted_at_saved_position = LayerUtils.insert_node(document, node, path)
     parent = node.parentNode()
     if parent is None:
         message = "Krita did not attach the generated layer to the document"
@@ -104,4 +104,4 @@ def insert_png_image(
         message = "The generated layer became detached during color conversion"
         raise RuntimeError(message)
 
-    return node
+    return node, inserted_at_saved_position
