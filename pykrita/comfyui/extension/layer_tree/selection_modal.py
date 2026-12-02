@@ -11,6 +11,7 @@ from PyQt5.QtWidgets import (
     QLabel,
     QLineEdit,
     QStyledItemDelegate,
+    QStyle,
     QStyleOptionViewItem,
     QTreeWidget,
     QTreeWidgetItem,
@@ -294,7 +295,13 @@ class InsertionLineDelegate(QStyledItemDelegate):
             self.parent().viewport().update()
 
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex) -> None:
-        super().paint(painter, option, index)
+        paint_option = QStyleOptionViewItem(option)
+        paint_option.state &= ~(
+            QStyle.StateFlag.State_MouseOver
+            | QStyle.StateFlag.State_Selected
+            | QStyle.StateFlag.State_HasFocus
+        )
+        super().paint(painter, paint_option, index)
 
         node_id = index.data(LAYER_NODE_ROLE)
         if node_id is None:
@@ -566,7 +573,10 @@ class InsertionPositionDialog(QDialog):
 
     def eventFilter(self, watched: object, event: QEvent) -> bool:  # noqa: N802
         if watched is self.tree.viewport():
-            if event.type() == QEvent.Type.Leave:
+            if event.type() == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
+                if self._target_at(event.pos()) is not None:
+                    return True
+            elif event.type() == QEvent.Type.Leave:
                 self._line_delegate.set_preview_line(None)
             elif event.type() == QEvent.Type.MouseMove:
                 target = self._target_at(event.pos())
