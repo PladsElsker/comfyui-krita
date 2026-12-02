@@ -296,11 +296,7 @@ class InsertionLineDelegate(QStyledItemDelegate):
 
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex) -> None:
         paint_option = QStyleOptionViewItem(option)
-        paint_option.state &= ~(
-            QStyle.StateFlag.State_MouseOver
-            | QStyle.StateFlag.State_Selected
-            | QStyle.StateFlag.State_HasFocus
-        )
+        paint_option.state &= ~(QStyle.StateFlag.State_MouseOver | QStyle.StateFlag.State_Selected | QStyle.StateFlag.State_HasFocus)
         super().paint(painter, paint_option, index)
 
         node_id = index.data(LAYER_NODE_ROLE)
