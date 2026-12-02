@@ -101,11 +101,7 @@ class DocumentChangeTracker(QObject):
             timer.stop()
             timer.deleteLater()
 
-        active_windows = {
-            id(window)
-            for document_callbacks in self._callbacks.values()
-            for window, _callback in document_callbacks.values()
-        }
+        active_windows = {id(window) for document_callbacks in self._callbacks.values() for window, _callback in document_callbacks.values()}
         for window_key in tuple(self._window_watchers):
             if window_key not in active_windows:
                 self._disconnect_window_watch(window_key)
@@ -150,7 +146,9 @@ class DocumentChangeTracker(QObject):
         window_key = id(window)
         watcher = self._window_watchers.get(window_key)
         if watcher is None:
-            active_view_slot = lambda *_args, watched_window=window: self._on_active_view_changed(watched_window)
+            def active_view_slot(*_args: object) -> None:
+                self._on_active_view_changed(window)
+
             watcher = (window, None, active_view_slot, None)
             self._window_watchers[window_key] = watcher
             try:
@@ -172,7 +170,9 @@ class DocumentChangeTracker(QObject):
         self._disconnect_model_watch(previous_model, previous_model_slot)
         model_slot = None
         if model is not None:
-            model_slot = lambda *_args, watched_window=window: self._on_tree_model_changed(watched_window)
+            def model_slot(*_args: object) -> None:
+                self._on_tree_model_changed(window)
+
             for signal_name in _LAYER_TREE_MODEL_SIGNALS:
                 getattr(model, signal_name).connect(model_slot)
 
