@@ -192,38 +192,31 @@ class LayerUtils:
             return None
         return LayerRelativePath(parent=root, sibling=None)
 
+    @staticmethod
+    def _try_add_child(parent: Node, node: Node, sibling: Node | None) -> bool:
+        try:
+            inserted = parent.addChildNode(node, sibling)
+        except Exception:
+            LOGGER.exception("Krita rejected a generated layer insertion attempt")
+            return node.parentNode() is not None
+        return bool(inserted) or node.parentNode() is not None
+
+    @classmethod
+    def _insert_at_root(cls, document: Document, node: Node) -> bool:
+        root_path = cls._root_insertion_path(document)
+        return root_path is not None and cls._try_add_child(root_path.parent, node, None)
+
     @classmethod
     def insert_node(cls, document: Document, node: Node, path: list[FlatLayerToken]) -> None:
         relative_path = cls.rebase_path(document, path)
-        if relative_path is None:
-            message = "Krita's document root is unavailable; the generated layer cannot be inserted"
-            raise RuntimeError(message)
-
-        try:
-            inserted = relative_path.parent.addChildNode(node, relative_path.sibling)
-        except Exception:
-            if node.parentNode() is not None:
-                return
-            LOGGER.exception("Krita could not insert the generated layer at its saved position")
-            inserted = False
-
-        if inserted or node.parentNode() is not None:
+        if relative_path is not None and cls._try_add_child(relative_path.parent, node, relative_path.sibling):
             return
 
-        if relative_path.sibling is not None:
+        if relative_path is not None and relative_path.sibling is not None:
             LOGGER.warning("Krita rejected the saved insertion position; retrying at the document root")
 
-        root_path = cls._root_insertion_path(document)
-        if root_path is not None:
-            try:
-                inserted_at_root = root_path.parent.addChildNode(node, None)
-            except Exception:
-                if node.parentNode() is not None:
-                    return
-                LOGGER.exception("Krita could not insert the generated layer at the document root")
-            else:
-                if inserted_at_root or node.parentNode() is not None:
-                    return
+        if cls._insert_at_root(document, node):
+            return
 
         message = "Krita rejected the generated layer insertion at its saved position and document root"
         raise RuntimeError(message)
