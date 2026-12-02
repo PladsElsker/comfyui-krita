@@ -93,11 +93,12 @@ class KritaSaveImage(io.ComfyNode):
         except ValidationError:
             return "Krita output-node metadata is invalid; reconnect Krita to synchronize it."
 
-        if state.document_id != document_value:
-            return "The selected Krita document does not match the synchronized output-node state."
-
-        if not state.has_insertion_position:
-            return "Choose an insertion position in Krita before running this node."
+        if state.document_id != document_value or not state.has_insertion_position:
+            return (
+                "The selected Krita document does not match the synchronized output-node state."
+                if state.document_id != document_value
+                else "Choose an insertion position in Krita before running this node."
+            )
 
         return True
 
@@ -120,7 +121,8 @@ class KritaSaveImage(io.ComfyNode):
         try:
             state = SaveImageState.model_validate_json(meta)
         except ValidationError as error:
-            raise ValueError("Krita output-node metadata is invalid; reconnect Krita to synchronize it.") from error
+            message = "Krita output-node metadata is invalid; reconnect Krita to synchronize it."
+            raise ValueError(message) from error
 
         if state.document_id != document_value:
             message = "The selected Krita document does not match the synchronized output-node state."
