@@ -192,10 +192,12 @@ class SaveImageNode(ComfyUiNode):
             return
 
         marker_index = next(index for index, token in enumerate(request_position) if token.type == "insertion")
-        if marker_index + 1 >= len(request_position):
-            return
-        following_token = request_position[marker_index + 1]
-        if following_token.type != "layer" or str(following_token.quuid) != str(image_node.uniqueId()):
+        following_token = (
+            request_position[marker_index + 1]
+            if marker_index + 1 < len(request_position)
+            else None
+        )
+        if following_token is None or following_token.type != "layer" or str(following_token.quuid) != str(image_node.uniqueId()):
             return
 
         try:
