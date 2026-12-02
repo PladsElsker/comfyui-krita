@@ -79,8 +79,8 @@ class TargetEditButton(QToolButton):
         if editing:
             tooltip = "\n".join(
                 (
-                    "Click a layer in Krita's Layers Docker to set it as the output target.",
-                    "Click this button again to cancel target editing.",
+                    "Choose an insertion position in the layer hierarchy.",
+                    "Click this button again to cancel editing.",
                 )
             )
             self.setToolTip(tooltip)
@@ -92,7 +92,7 @@ class TargetEditButton(QToolButton):
                 self.setIcon(QIcon(pixmap))
             return
 
-        self.setToolTip("Edit target")
+        self.setToolTip("Edit insertion position")
         color = self.palette().color(QPalette.ColorRole.ButtonText)
         pixmap = render_svg_to_pixmap(EDIT_ICON, size=QSize(20, 20), color=color)
 
