@@ -134,9 +134,6 @@ class NodeListWidget(QScrollArea):
 
         for i, node_widget in enumerate(nodes):
             self.main_layout.addWidget(node_widget)
-            # Node rows are reused across layout rebuilds while group titles and
-            # separators are recreated. Keep the interactive row above them.
-            node_widget.raise_()
             if i < len(nodes) - 1:
                 self._add_separator()
 
