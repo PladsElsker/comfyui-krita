@@ -304,10 +304,14 @@ class InsertionLineDelegate(QStyledItemDelegate):
         painter.save()
         color = option.palette.color(QPalette.ColorRole.Highlight)
 
-        for target, width in ((self._selected_line, 3), (self._preview_line, 2)):
-            if target is None or target[0] != node_id:
-                continue
+        if self._preview_line is not None and self._preview_line != self._selected_line:
+            target = self._preview_line
+            width = 2
+        else:
+            target = self._selected_line
+            width = 3
 
+        if target is not None and target[0] == node_id:
             side = target[1]
             y = option.rect.top() + 1 if side == "above" else option.rect.bottom() - 1
             painter.setPen(QPen(color, width))
@@ -512,7 +516,16 @@ class InsertionPositionDialog(QDialog):
 
     def _line_for_position(self, node_id: str, side: str) -> tuple[str, str]:
         if side == "below" and node_id in self._group_ids:
-            return self._last_visible_descendant_id(node_id), "below"
+            node_id = self._last_visible_descendant_id(node_id)
+
+        if side == "below":
+            item = self._items_by_id.get(node_id)
+            next_item = self.tree.itemBelow(item) if item is not None else None
+            if next_item is not None:
+                next_node_id = next_item.data(0, LAYER_NODE_ROLE)
+                if next_node_id is not None:
+                    return str(next_node_id), "above"
+
         return node_id, side
 
     def _target_at(self, point: object) -> tuple[str, str, int] | None:
@@ -566,6 +579,7 @@ class InsertionPositionDialog(QDialog):
 
                 self._selected_position = (target[0], target[1])
                 self._line_delegate.set_selected_line(self._line_for_position(*self._selected_position))
+                self._line_delegate.set_preview_line(None)
                 self._ok_button.setEnabled(self.selected_path() is not None)
                 return True
 
