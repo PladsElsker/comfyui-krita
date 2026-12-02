@@ -280,55 +280,58 @@ class LayerSelectionDialog(QDialog):
             self.accept()
 
 
-INSERTION_POSITION_ROLE = Qt.ItemDataRole.UserRole + 1
 LAYER_NODE_ROLE = Qt.ItemDataRole.UserRole + 2
-INSERTION_ROW_HEIGHT = 10
 
 
 class InsertionLineDelegate(QStyledItemDelegate):
-    """Render insertion rows as thin, hover-highlighted gaps between layers."""
+    """Draw insertion feedback as a blue line on a layer row boundary."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._hovered_layer_id: str | None = None
+        self._preview_line: tuple[str, str] | None = None
+        self._selected_line: tuple[str, str] | None = None
 
-    def set_hovered_layer(self, layer_id: str | None) -> None:
-        if self._hovered_layer_id == layer_id:
+    def set_preview_line(self, line: tuple[str, str] | None) -> None:
+        if self._preview_line == line:
             return
-        self._hovered_layer_id = layer_id
+        self._preview_line = line
+        self._update_viewport()
+
+    def set_selected_line(self, line: tuple[str, str] | None) -> None:
+        if self._selected_line == line:
+            return
+        self._selected_line = line
+        self._update_viewport()
+
+    def _update_viewport(self) -> None:
         if self.parent() is not None:
             self.parent().viewport().update()
 
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex) -> None:
-        if not index.data(INSERTION_POSITION_ROLE):
-            super().paint(painter, option, index)
+        super().paint(painter, option, index)
+
+        node_id = index.data(LAYER_NODE_ROLE)
+        if node_id is None:
             return
 
-        layer_id = index.data(Qt.ItemDataRole.UserRole)
-        hovered = bool(option.state & QStyle.State_MouseOver) or str(layer_id) == self._hovered_layer_id
-        selected = bool(option.state & QStyle.State_Selected)
+        node_id = str(node_id)
         painter.save()
-        if hovered or selected:
-            pen = QPen(option.palette.color(QPalette.ColorRole.Highlight), 2)
-        else:
-            color = option.palette.color(QPalette.ColorRole.Mid)
-            color.setAlpha(72)
-            pen = QPen(color, 1)
+        color = option.palette.color(QPalette.ColorRole.Highlight)
 
-        painter.setPen(pen)
-        y = option.rect.center().y()
-        painter.drawLine(option.rect.left() + 2, y, option.rect.right() - 2, y)
+        for target, width in ((self._selected_line, 3), (self._preview_line, 2)):
+            if target is None or target[0] != node_id:
+                continue
+
+            side = target[1]
+            y = option.rect.top() + 1 if side == "above" else option.rect.bottom() - 1
+            painter.setPen(QPen(color, width))
+            painter.drawLine(option.rect.left() + 2, y, option.rect.right() - 2, y)
+
         painter.restore()
-
-    def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:
-        size = super().sizeHint(option, index)
-        if index.data(INSERTION_POSITION_ROLE):
-            return QSize(size.width(), INSERTION_ROW_HEIGHT)
-        return size
 
 
 class InsertionPositionDialog(QDialog):
-    """Choose a structural insertion position immediately above a layer or group."""
+    """Choose a gap above or below a layer, without appending to a sibling list."""
 
     def __init__(
         self,
@@ -341,18 +344,30 @@ class InsertionPositionDialog(QDialog):
         self.setObjectName("InsertionPositionDialog")
         self.document = document
         self._tokens = LayerUtils.to_flat_tokens(document.topLevelNodes())
-        self._position_indices = LayerUtils.insertion_position_indices(self._tokens)
-        self._position_items: dict[str, QTreeWidgetItem] = {}
+        self._above_position_indices = LayerUtils.insertion_position_indices(self._tokens)
+        self._below_position_indices = {
+            str(token.quuid): index
+            for index, token in enumerate(self._tokens)
+            if token.quuid is not None and token.type in {"layer", "group_start"}
+        }
         self._items_by_id: dict[str, QTreeWidgetItem] = {}
+        self._group_ids: set[str] = set()
+        self._selected_position: tuple[str, str] | None = None
 
-        self._selected_position_index: int | None = None
         if selected_path:
             marker_indices = [index for index, token in enumerate(selected_path) if token.type == "insertion"]
             if len(marker_indices) == 1:
                 marker_index = marker_indices[0]
                 snapshot = [token for token in selected_path if token.type != "insertion"]
                 if snapshot == self._tokens:
-                    self._selected_position_index = marker_index
+                    self._selected_position = next(
+                        (
+                            (node_id, "above")
+                            for node_id, position_index in self._above_position_indices.items()
+                            if position_index == marker_index
+                        ),
+                        None,
+                    )
 
         self.setWindowTitle("Choose insertion position")
         self.setMinimumSize(480, 540)
@@ -360,7 +375,7 @@ class InsertionPositionDialog(QDialog):
 
         layout = QVBoxLayout(self)
         description = QLabel(
-            "Choose where generated images should be inserted. Each position inserts above its layer or group.",
+            "Hover over the upper half of a layer to insert above it, or the lower half to insert below it.",
             self,
         )
         description.setWordWrap(True)
@@ -375,18 +390,14 @@ class InsertionPositionDialog(QDialog):
         self.tree = QTreeWidget(self)
         self.tree.setHeaderHidden(True)
         self.tree.setIconSize(QPixmap(THUMBNAIL_SIZE, THUMBNAIL_SIZE).size())
-        # Insertion rows need their own narrow height; layer rows retain the
-        # normal thumbnail-sized height.
-        self.tree.setUniformRowHeights(False)
+        self.tree.setUniformRowHeights(True)
         self.tree.setMouseTracking(True)
         self.tree.viewport().setMouseTracking(True)
         self.tree.viewport().setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self.tree.viewport().installEventFilter(self)
         self._line_delegate = InsertionLineDelegate(self.tree)
         self.tree.setItemDelegateForColumn(0, self._line_delegate)
-        self.tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.tree.itemEntered.connect(self._on_item_entered)
-        self.tree.itemDoubleClicked.connect(self._accept_on_double_click)
+        self.tree.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         layout.addWidget(self.tree, 1)
 
         buttons = QDialogButtonBox(
@@ -406,16 +417,36 @@ class InsertionPositionDialog(QDialog):
         self._ok_button.setEnabled(False)
         self._population_timer.start(0)
 
+    def _position_index(self, node_id: str, side: str) -> int | None:
+        if side == "above":
+            index = self._above_position_indices.get(node_id)
+        else:
+            index = self._below_position_indices.get(node_id)
+
+        if index is None or not self._is_valid_gap_index(index):
+            return None
+        return index
+
+    def _is_valid_gap_index(self, index: int) -> bool:
+        if index <= 0 or index > len(self._tokens):
+            return False
+
+        previous = self._tokens[index - 1]
+        if previous.type not in {"layer", "group_end"}:
+            return False
+
+        valid_parent, _parent_id = LayerUtils._marker_parent_id(self._tokens, index)
+        return valid_parent
+
     def selected_path(self) -> list[FlatLayerToken] | None:
-        selected_items = self.tree.selectedItems()
-        if len(selected_items) != 1:
+        if self._selected_position is None:
             return None
-        layer_id = selected_items[0].data(0, Qt.ItemDataRole.UserRole)
-        if layer_id is None:
-            return None
-        position_index = self._position_indices.get(str(layer_id))
+
+        node_id, side = self._selected_position
+        position_index = self._position_index(node_id, side)
         if position_index is None:
             return None
+
         path = list(self._tokens)
         path.insert(position_index, FlatLayerToken(quuid=None, type="insertion"))
         return path
@@ -424,7 +455,7 @@ class InsertionPositionDialog(QDialog):
         if not self._population_complete:
             return
         if self.selected_path() is None:
-            self.search_input.setPlaceholderText("Select an insertion position to continue")
+            self.search_input.setPlaceholderText("Choose a valid gap between layers")
             self.tree.setFocus()
             return
         super().accept()
@@ -453,53 +484,101 @@ class InsertionPositionDialog(QDialog):
 
         self._restore_selection()
         self._population_complete = True
-        self._ok_button.setEnabled(True)
+        self._ok_button.setEnabled(self._selected_position is not None)
         self.search_input.setEnabled(True)
 
     def _add_node(self, node: Node, parent_item: QTreeWidgetItem) -> None:
         node_id = str(node.uniqueId())
-        if node_id in self._position_indices:
-            position_item = QTreeWidgetItem(parent_item)
-            position_item.setText(0, "")
-            position_item.setToolTip(0, f"Insert above {node.name()}")
-            position_item.setData(0, Qt.ItemDataRole.UserRole, node_id)
-            position_item.setData(0, INSERTION_POSITION_ROLE, True)
-            position_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
-            position_item.setSizeHint(0, QSize(0, INSERTION_ROW_HEIGHT))
-            self._position_items[node_id] = position_item
-
         node_item = QTreeWidgetItem(parent_item)
         node_item.setText(0, node.name())
-        node_item.setToolTip(0, f"{node.name()} — {node.type()}")
+        node_item.setToolTip(0, f"{node.name()} — hover top/bottom to choose an insertion gap")
         node_item.setIcon(0, self._thumbnail_icon(node))
-        node_item.setData(0, Qt.ItemDataRole.UserRole, None)
+        node_item.setData(0, Qt.ItemDataRole.UserRole, node_id)
         node_item.setData(0, LAYER_NODE_ROLE, node_id)
         node_item.setFlags(node_item.flags() & ~Qt.ItemFlag.ItemIsSelectable)
-        node_item.setSizeHint(0, QSize(0, THUMBNAIL_SIZE + 4))
         self._items_by_id[node_id] = node_item
 
         if node.type() == "grouplayer":
+            self._group_ids.add(node_id)
             try:
                 node_item.setExpanded(not node.collapsed())
             except RuntimeError:
                 node_item.setExpanded(False)
 
+    def _last_visible_descendant_id(self, node_id: str) -> str:
+        item = self._items_by_id[node_id]
+        while item.isExpanded() and item.childCount() > 0:
+            visible_children = [
+                item.child(index)
+                for index in range(item.childCount() - 1, -1, -1)
+                if not item.child(index).isHidden()
+            ]
+            if not visible_children:
+                break
+            item = visible_children[0]
+
+        descendant_id = item.data(0, LAYER_NODE_ROLE)
+        return str(descendant_id) if descendant_id is not None else node_id
+
+    def _line_for_position(self, node_id: str, side: str) -> tuple[str, str]:
+        if side == "below" and node_id in self._group_ids:
+            return self._last_visible_descendant_id(node_id), "below"
+        return node_id, side
+
+    def _target_at(self, point: object) -> tuple[str, str, int] | None:
+        item = self.tree.itemAt(point)
+        if item is None:
+            return None
+
+        node_id = item.data(0, LAYER_NODE_ROLE)
+        if node_id is None:
+            return None
+        node_id = str(node_id)
+
+        item_rect = self.tree.visualItemRect(item)
+        if item_rect.isEmpty():
+            return None
+        side = "above" if point.y() < item_rect.center().y() else "below"
+        position_index = self._position_index(node_id, side)
+        if position_index is None:
+            return None
+        return node_id, side, position_index
+
+    def eventFilter(self, watched: object, event: QEvent) -> bool:
+        if watched is self.tree.viewport():
+            if event.type() == QEvent.Type.Leave:
+                self._line_delegate.set_preview_line(None)
+            elif event.type() == QEvent.Type.MouseMove:
+                target = self._target_at(event.pos())
+                line = self._line_for_position(target[0], target[1]) if target is not None else None
+                self._line_delegate.set_preview_line(line)
+            elif event.type() == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
+                target = self._target_at(event.pos())
+                self._selected_position = (target[0], target[1]) if target is not None else None
+                selected_line = (
+                    self._line_for_position(*self._selected_position)
+                    if self._selected_position is not None
+                    else None
+                )
+                self._line_delegate.set_selected_line(selected_line)
+                self._ok_button.setEnabled(self.selected_path() is not None)
+                return True
+
+        return super().eventFilter(watched, event)
+
     def _restore_selection(self) -> None:
-        if self._selected_position_index is None:
+        if self._selected_position is None:
             return
-        for node_id, position_index in self._position_indices.items():
-            if position_index != self._selected_position_index:
-                continue
-            item = self._position_items.get(node_id)
-            if item is None:
-                continue
-            item.setSelected(True)
-            self.tree.setCurrentItem(item)
-            parent_item = item.parent()
-            while parent_item is not None:
-                parent_item.setExpanded(True)
-                parent_item = parent_item.parent()
+        node_id, side = self._selected_position
+        if self._position_index(node_id, side) is None or node_id not in self._items_by_id:
+            self._selected_position = None
             return
+
+        self._line_delegate.set_selected_line(self._line_for_position(node_id, side))
+        parent_item = self._items_by_id[node_id].parent()
+        while parent_item is not None:
+            parent_item.setExpanded(True)
+            parent_item = parent_item.parent()
 
     @staticmethod
     def _thumbnail_icon(node: Node) -> QIcon:
@@ -532,9 +611,6 @@ class InsertionPositionDialog(QDialog):
         for index in range(root.childCount()):
             update_visibility(root.child(index))
 
-    def _accept_on_double_click(self, item: QTreeWidgetItem, _column: int) -> None:
-        if self._population_complete and item.data(0, Qt.ItemDataRole.UserRole) is not None:
-            self.accept()
 
 
 def select_insertion_position(
