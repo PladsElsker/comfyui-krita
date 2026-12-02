@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class Node(BaseModel):
@@ -35,16 +35,24 @@ class KritaDocuments(BaseModel):
 
 class FlatLayerToken(BaseModel):
     quuid: str | None
-    type: Literal["layer", "group_start", "group_end", "target"]
+    type: Literal["layer", "group_start", "group_end", "insertion", "target"]
+
+    @model_validator(mode="before")
+    @classmethod
+    def migrate_target_marker(cls, value: object) -> object:
+        if not isinstance(value, dict) or value.get("type") != "target":
+            return value
+        migrated = dict(value)
+        migrated["type"] = "insertion"
+        migrated["quuid"] = None
+        return migrated
 
 
 class SaveImageState(BaseModel):
     id: str
     type: Literal["KritaSaveImage-15347"]
     document_id: str
-    insert_direction: Literal["above", "below"]
     path: list[FlatLayerToken]
-    layer_name: str
 
 
 class LoadImageState(BaseModel):

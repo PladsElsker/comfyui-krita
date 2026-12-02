@@ -1,8 +1,7 @@
 META_WIDGET_LABEL = "_meta-15347"
 DEFAULT_KRITA_NODE_STATE = (
     '{"id":"0","type":"KritaSaveImage-15347","document_id":"",'
-    '"insert_direction":"below","path":[{"quuid":null,"type":"target"}],'
-    '"layer_name":"Not set"}'
+    '"path":[{"quuid":null,"type":"insertion"}]}'
 )
 DEFAULT_KRITA_LOAD_IMAGE_STATE = '{"id":"0","type":"KritaLoadImage-15347","document_id":"",' '"layer_ids":[],"layer_names":[],"snapshot_revision":""}'
 KRITA_SAVE_IMAGE_NODE_TYPE = "KritaSaveImage-15347"

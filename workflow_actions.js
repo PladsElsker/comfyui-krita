@@ -33,9 +33,7 @@ function createDefaultNodeState(node) {
         id: getComfyNodeLocatorId(node),
         type: node.type,
         document_id: "",
-        insert_direction: "below",
-        path: [{ quuid: null, type: "target" }],
-        layer_name: "Not set",
+        path: [{ quuid: null, type: "insertion" }],
     };
 }
 const EXTENSION_NAME = "Krita.WorkflowSync";
