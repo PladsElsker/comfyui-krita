@@ -203,10 +203,14 @@ class LoadImageNode(ComfyUiNode):
         self.set_title_text(node.name)
         self._update_layer_info()
 
-        self.edit_button = TargetEditButton()
+        self.edit_button = TargetEditButton(self)
         self.edit_button.setToolTip("Select layers")
+        self.edit_button.setFixedSize(24, 24)
+        self.edit_button.setMouseTracking(True)
+        self.edit_button.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self.edit_button.clicked.connect(self._toggle_editing)
         self.set_action_buttons([self.edit_button])
+        self.edit_button.raise_()
 
         # One application-wide tracker coalesces input for all nodes targeting
         # this document. The modal itself never changes Krita's native selection.
