@@ -128,7 +128,6 @@ class SaveImageState(UiNodeState):
         return anchor.type in {"layer", "group_end"} and anchor.quuid is not None
 
 
-
 class LoadImageState(UiNodeState):
     layer_ids: list[str]
     layer_names: list[str]

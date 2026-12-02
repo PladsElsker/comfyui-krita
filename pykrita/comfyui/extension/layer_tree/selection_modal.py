@@ -415,6 +415,7 @@ class InsertionPositionDialog(QDialog):
         if self._population_complete and item.data(0, Qt.ItemDataRole.UserRole) is not None:
             self.accept()
 
+
 def select_insertion_position(
     document: Document,
     *,
