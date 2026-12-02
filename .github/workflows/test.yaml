@@ -39,12 +39,25 @@ jobs:
                   python -m venv "${{ github.workspace }}/custom-node/venv"
 
                   "${{ github.workspace }}/custom-node/venv/bin/python" -m pip install -r "${{ github.workspace }}/custom-node/tests/requirements.txt"
-                  "${{ github.workspace }}/custom-node/venv/bin/python" -m playwright install --with-deps
+
+                  # The test suite launches Chromium only. Retry transient apt
+                  # repository failures instead of failing before pytest starts.
+                  echo 'Acquire::Retries "3";' | sudo tee /etc/apt/apt.conf.d/80-retries
+                  for attempt in 1 2 3; do
+                      if "${{ github.workspace }}/custom-node/venv/bin/python" -m playwright install --with-deps chromium; then
+                          break
+                      fi
+                      if [ "$attempt" -eq 3 ]; then
+                          echo "Playwright Chromium dependency installation failed after 3 attempts."
+                          exit 1
+                      fi
+                      sleep $((attempt * 10))
+                  done
 
             - name: Create ComfyUI venv
               run: |
                   python -m venv "${{ github.workspace }}/ComfyUI/venv"
-                  
+
                   "${{ github.workspace }}/ComfyUI/venv/bin/python" -m pip install --upgrade pip
                   "${{ github.workspace }}/ComfyUI/venv/bin/python" -m pip install --no-cache-dir \
                       --extra-index-url https://download.pytorch.org/whl/cpu \
