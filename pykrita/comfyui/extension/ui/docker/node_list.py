@@ -110,6 +110,10 @@ class NodeListWidget(QScrollArea):
                 layout_widget: QWidget = item.widget()
 
                 if layout_widget is not None and not isinstance(layout_widget, ComfyUiNode):
+                    # Remove decorative siblings from hit testing immediately.
+                    # deleteLater() does not hide a widget, so a stale group title
+                    # or separator can remain above a rebuilt node row temporarily.
+                    layout_widget.hide()
                     layout_widget.deleteLater()
 
     def _fill_main_layout(self) -> None:
@@ -130,6 +134,9 @@ class NodeListWidget(QScrollArea):
 
         for i, node_widget in enumerate(nodes):
             self.main_layout.addWidget(node_widget)
+            # Node rows are reused across layout rebuilds while group titles and
+            # separators are recreated. Keep the interactive row above them.
+            node_widget.raise_()
             if i < len(nodes) - 1:
                 self._add_separator()
 
