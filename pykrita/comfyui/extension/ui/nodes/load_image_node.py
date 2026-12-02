@@ -205,6 +205,9 @@ class LoadImageNode(ComfyUiNode):
 
         self.edit_button = TargetEditButton()
         self.edit_button.setToolTip("Select layers")
+        self.edit_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.edit_button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.edit_button.setEnabled(True)
         self.edit_button.clicked.connect(self._toggle_editing)
         self.set_action_buttons([self.edit_button])
 
