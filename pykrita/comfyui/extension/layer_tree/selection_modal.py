@@ -19,7 +19,6 @@ from PyQt5.QtWidgets import (
 from ..models import FlatLayerToken
 from .utils import LayerUtils
 
-
 if TYPE_CHECKING:
     from krita import Document, Node
 
@@ -221,7 +220,6 @@ class LayerSelectionDialog(QDialog):
             self.accept()
 
 
-
 class InsertionPositionDialog(QDialog):
     """Choose a structural insertion position immediately above a layer or group."""
 
@@ -417,7 +415,6 @@ class InsertionPositionDialog(QDialog):
         if self._population_complete and item.data(0, Qt.ItemDataRole.UserRole) is not None:
             self.accept()
 
-
 def select_insertion_position(
     document: Document,
     *,
@@ -432,7 +429,6 @@ def select_insertion_position(
     if dialog.exec_() != QDialog.DialogCode.Accepted:
         return None
     return dialog.selected_path()
-
 
 
 def select_layers(

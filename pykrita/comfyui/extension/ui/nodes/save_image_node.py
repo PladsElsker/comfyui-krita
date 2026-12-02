@@ -54,7 +54,10 @@ class SaveImageNode(ComfyUiNode):
         if not cls._path_has_marker(path):
             return False
         marker_index = next(index for index, token in enumerate(path) if token.type == "insertion")
-        return marker_index > 0 and path[marker_index].quuid is None
+        if marker_index == 0 or path[marker_index].quuid is not None:
+            return False
+        anchor = path[marker_index - 1]
+        return anchor.type in {"layer", "group_end"} and anchor.quuid is not None
 
     def initialize_state(self) -> None:
         if self.insertion_path:
@@ -77,10 +80,7 @@ class SaveImageNode(ComfyUiNode):
             except (RuntimeError, ValueError):
                 LOGGER.exception("Could not rebase the synchronized Save Image insertion position")
                 rebased_path = None
-            if rebased_path is None:
-                incoming_path = self._not_set_path()
-            else:
-                incoming_path = rebased_path
+            incoming_path = self._not_set_path() if rebased_path is None else rebased_path
         else:
             incoming_path = self._not_set_path()
 

@@ -50,11 +50,7 @@ class LayerUtils:
     @staticmethod
     def insertion_position_indices(tokens: list[FlatLayerToken]) -> dict[str, int]:
         """Map every insertable layer/group UUID to the token index immediately above it."""
-        group_ends = {
-            str(token.quuid): index
-            for index, token in enumerate(tokens)
-            if token.type == "group_end"
-        }
+        group_ends = {str(token.quuid): index for index, token in enumerate(tokens) if token.type == "group_end"}
         positions: dict[str, int] = {}
         for index, token in enumerate(tokens):
             if token.quuid is None:
@@ -103,8 +99,8 @@ class LayerUtils:
         cls,
         path: list[FlatLayerToken],
         current_tokens: list[FlatLayerToken],
-    ) -> tuple[list[FlatLayerToken], FlatLayerToken | None, FlatLayerToken] | None:
-        marker_index = cls._insertion_marker_index(path)
+    ) -> tuple[list[FlatLayerToken], FlatLayerToken | None, FlatLayerToken | None] | None:
+        cls._insertion_marker_index(path)
         # A marker by itself is the explicit Not set state, not a position
         # that should be rebased into the document root.
         if len(path) == 1:
@@ -167,6 +163,10 @@ class LayerUtils:
             None,
         )
         if sibling is None:
+            return None
+
+        sibling_parent = sibling.parentNode()
+        if sibling_parent is None or str(sibling_parent.uniqueId()) != str(parent.uniqueId()):
             return None
 
         return LayerRelativePath(parent=parent, sibling=sibling)
@@ -293,4 +293,4 @@ class FlatTokenAction(BaseModel):
 @dataclass
 class LayerRelativePath:
     parent: Node
-    sibling: Node | None
+    sibling: Node
