@@ -231,19 +231,6 @@ class LayerSelectionDialog(QDialog):
         except (AttributeError, RuntimeError):
             return QIcon()
 
-    def _on_item_entered(self, item: QTreeWidgetItem, _column: int) -> None:
-        if item.data(0, INSERTION_POSITION_ROLE):
-            self._line_delegate.set_hovered_layer(str(item.data(0, Qt.ItemDataRole.UserRole)))
-            return
-
-        layer_id = item.data(0, LAYER_NODE_ROLE)
-        self._line_delegate.set_hovered_layer(str(layer_id) if layer_id is not None else None)
-
-    def eventFilter(self, watched: object, event: QEvent) -> bool:
-        if watched is self.tree.viewport() and event.type() == QEvent.Type.Leave:
-            self._line_delegate.set_hovered_layer(None)
-        return super().eventFilter(watched, event)
-
     def _restore_selection(self) -> None:
         normalized_ids = {str(node.uniqueId()) for node in self._normalized_nodes(self._selected_ids)}
         for node_id in normalized_ids:
@@ -330,6 +317,29 @@ class InsertionLineDelegate(QStyledItemDelegate):
         painter.restore()
 
 
+def _position_from_path(
+    selected_path: list[FlatLayerToken] | None,
+    tokens: list[FlatLayerToken],
+    above_positions: dict[str, int],
+    below_positions: dict[str, int],
+) -> tuple[str, str] | None:
+    if not selected_path:
+        return None
+    marker_indices = [index for index, token in enumerate(selected_path) if token.type == "insertion"]
+    if len(marker_indices) != 1:
+        return None
+    marker_index = marker_indices[0]
+    snapshot = [token for token in selected_path if token.type != "insertion"]
+    if snapshot != tokens:
+        return None
+
+    for positions, side in ((above_positions, "above"), (below_positions, "below")):
+        match = next((node_id for node_id, index in positions.items() if index == marker_index), None)
+        if match is not None:
+            return match, side
+    return None
+
+
 class InsertionPositionDialog(QDialog):
     """Choose a gap above or below a layer, without appending to a sibling list."""
 
@@ -352,29 +362,12 @@ class InsertionPositionDialog(QDialog):
         }
         self._items_by_id: dict[str, QTreeWidgetItem] = {}
         self._group_ids: set[str] = set()
-        self._selected_position: tuple[str, str] | None = None
-
-        if selected_path:
-            marker_indices = [index for index, token in enumerate(selected_path) if token.type == "insertion"]
-            if len(marker_indices) == 1:
-                marker_index = marker_indices[0]
-                snapshot = [token for token in selected_path if token.type != "insertion"]
-                if snapshot == self._tokens:
-                    self._selected_position = next(
-                        (
-                            (node_id, "above")
-                            for node_id, position_index in self._above_position_indices.items()
-                            if position_index == marker_index
-                        ),
-                        None,
-                    ) or next(
-                        (
-                            (node_id, "below")
-                            for node_id, position_index in self._below_position_indices.items()
-                            if position_index == marker_index
-                        ),
-                        None,
-                    )
+        self._selected_position = self._position_from_path(
+            selected_path,
+            self._tokens,
+            self._above_position_indices,
+            self._below_position_indices,
+        )
 
         self.setWindowTitle("Choose insertion position")
         self.setMinimumSize(480, 540)
@@ -425,10 +418,7 @@ class InsertionPositionDialog(QDialog):
         self._population_timer.start(0)
 
     def _position_index(self, node_id: str, side: str) -> int | None:
-        if side == "above":
-            index = self._above_position_indices.get(node_id)
-        else:
-            index = self._below_position_indices.get(node_id)
+        index = self._above_position_indices.get(node_id) if side == "above" else self._below_position_indices.get(node_id)
 
         if index is None or not self._is_valid_gap_index(index):
             return None
@@ -442,7 +432,7 @@ class InsertionPositionDialog(QDialog):
         if previous.type not in {"layer", "group_end"}:
             return False
 
-        valid_parent, _parent_id = LayerUtils._marker_parent_id(self._tokens, index)
+        valid_parent, _parent_id = LayerUtils.marker_parent_id(self._tokens, index)
         return valid_parent
 
     def selected_path(self) -> list[FlatLayerToken] | None:

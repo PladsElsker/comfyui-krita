@@ -126,7 +126,7 @@ class LayerUtils:
         return expanded
 
     @staticmethod
-    def _marker_parent_id(
+    def marker_parent_id(
         tokens: list[FlatLayerToken],
         marker_index: int,
     ) -> tuple[bool, str | None]:
@@ -165,7 +165,7 @@ class LayerUtils:
             return None
 
         marker_index = cls._insertion_marker_index(rebased)
-        valid_parent, actual_parent_id = cls._marker_parent_id(rebased, marker_index)
+        valid_parent, actual_parent_id = cls.marker_parent_id(rebased, marker_index)
         expected_parent_id = str(parent_token.quuid) if parent_token is not None and parent_token.quuid is not None else None
         if not valid_parent or actual_parent_id != expected_parent_id:
             return None
