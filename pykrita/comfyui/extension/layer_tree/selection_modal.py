@@ -141,11 +141,7 @@ class LayerSelectionDialog(QDialog):
         return normalize_selected_layer_nodes(self.document.rootNode(), selected_ids)
 
     def selected_nodes(self) -> list[Node]:
-        selected_ids = {
-            node_id
-            for item in self.tree.selectedItems()
-            if (node_id := item.data(0, Qt.ItemDataRole.UserRole)) is not None
-        }
+        selected_ids = {node_id for item in self.tree.selectedItems() if (node_id := item.data(0, Qt.ItemDataRole.UserRole)) is not None}
         return self._normalized_nodes(selected_ids)
 
     def _update_ok_button(self) -> None:
@@ -191,9 +187,7 @@ class LayerSelectionDialog(QDialog):
             return
 
         self._restore_selection()
-        self._original_selected_ids = tuple(
-            str(node.uniqueId()) for node in self._normalized_nodes(self._selected_ids)
-        )
+        self._original_selected_ids = tuple(str(node.uniqueId()) for node in self._normalized_nodes(self._selected_ids))
         self._population_complete = True
         self._ok_button.setEnabled(False)
         self.search_input.setEnabled(True)
@@ -235,9 +229,7 @@ class LayerSelectionDialog(QDialog):
             return QIcon()
 
     def _restore_selection(self) -> None:
-        normalized_ids = {
-            str(node.uniqueId()) for node in self._normalized_nodes(self._selected_ids)
-        }
+        normalized_ids = {str(node.uniqueId()) for node in self._normalized_nodes(self._selected_ids)}
         for node_id in normalized_ids:
             item = self._items_by_id.get(node_id)
             if item is None or not item.flags() & Qt.ItemFlag.ItemIsSelectable:
