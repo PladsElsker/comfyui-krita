@@ -43,11 +43,7 @@ def _migrate_legacy_save_image_state(value: object) -> object:
     if not isinstance(path, list):
         return state
 
-    marker_indices = [
-        index
-        for index, token in enumerate(path)
-        if isinstance(token, dict) and token.get("type") == "target"
-    ]
+    marker_indices = [index for index, token in enumerate(path) if isinstance(token, dict) and token.get("type") == "target"]
     if len(marker_indices) != 1:
         return state
 
@@ -62,11 +58,7 @@ def _migrate_legacy_save_image_state(value: object) -> object:
         return state
 
     previous = migrated_path[marker_index - 1]
-    if (
-        not isinstance(previous, dict)
-        or previous.get("type") not in {"layer", "group_end"}
-        or previous.get("quuid") is None
-    ):
+    if not isinstance(previous, dict) or previous.get("type") not in {"layer", "group_end"} or previous.get("quuid") is None:
         state["path"] = [{"quuid": None, "type": "insertion"}]
         return state
 
@@ -135,12 +127,6 @@ class SaveImageState(UiNodeState):
         anchor = self.path[marker_indices[0] - 1]
         return anchor.type in {"layer", "group_end"} and anchor.quuid is not None
 
-    @property
-    def has_insertion_position(self) -> bool:
-        markers = [index for index, token in enumerate(self.path) if token.type == "insertion"]
-        if len(markers) != 1 or markers[0] == 0:
-            return False
-        return self.path[markers[0] - 1].type in {"layer", "group_end"}
 
 
 class LoadImageState(UiNodeState):
