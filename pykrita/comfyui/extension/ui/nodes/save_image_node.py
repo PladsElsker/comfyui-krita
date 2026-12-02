@@ -2,8 +2,6 @@ import logging
 from typing import ClassVar, cast
 
 from krita import DockWidget, Document, Node as KritaNode, Window
-from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QColor, QPalette
 
 from comfyui.extension.layer_tree.document_change_tracker import document_change_tracker
 from comfyui.extension.layer_tree.selection_modal import select_insertion_position
@@ -23,7 +21,6 @@ class SaveImageNode(ComfyUiNode):
     def __init__(self, docker: DockWidget, node: Node, window: Window, document: Document, document_id: str) -> None:
         super().__init__(docker, node, SAVE_ICON, document_id)
         self.setObjectName("SaveImageNode")
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, on=True)
         self.window = window
         self.document = document
         self.insertion_path: list[FlatLayerToken] = []
@@ -32,7 +29,6 @@ class SaveImageNode(ComfyUiNode):
 
         self.set_title_text(node.name)
         self._update_position_info(is_set=False)
-        self._configure_position_edit_style()
 
         self.position_button = TargetEditButton()
         self.position_button.setToolTip("Choose insertion position")
@@ -140,35 +136,11 @@ class SaveImageNode(ComfyUiNode):
             self._update_position_info(is_set=True)
             self._consolidate_state()
 
-    def _configure_position_edit_style(self) -> None:
-        highlight = self.palette().color(QPalette.ColorRole.Highlight)
-        background = QColor(highlight)
-        background.setAlpha(24)
-        self.setStyleSheet(
-            'QWidget#SaveImageNode[positionEditing="true"] {'
-            f"border: 1px solid {highlight.name()};"
-            "border-radius: 5px;"
-            f"background-color: rgba({background.red()}, {background.green()}, {background.blue()}, {background.alpha()});"
-            "}"
-        )
-        self.setProperty("positionEditing", False)  # noqa: FBT003
-
     def _set_position_editing_feedback(self, *, editing: bool) -> None:
         self.position_button.set_editing(editing)
-        self.setProperty("positionEditing", editing)
-        self.style().unpolish(self)
-        self.style().polish(self)
-        self.update()
 
     def _update_position_info(self, *, is_set: bool) -> None:
-        if is_set:
-            disabled_color = self.layer_info_text.palette().color(QPalette.ColorGroup.Normal, QPalette.ColorRole.Highlight)
-            self.layer_info_text.setStyleSheet(f"color: {disabled_color.name()};")
-            self.set_info_text("Insertion position set")
-        else:
-            highlight = self.palette().color(QPalette.ColorRole.BrightText)
-            self.layer_info_text.setStyleSheet(f"color: {highlight.name()}; font-weight: bold;")
-            self.set_info_text("Insertion position: Not set")
+        self.set_info_text("Insertion position set" if is_set else "Insertion position: Not set")
 
     def insert_image_node(self, image_node: KritaNode, path: list[FlatLayerToken]) -> None:
         """Insert a generated image at the rebased structural position captured by its prompt."""
