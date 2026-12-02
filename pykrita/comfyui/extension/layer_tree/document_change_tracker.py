@@ -266,12 +266,11 @@ class DocumentChangeTracker(QObject):
         return False
 
     def _notify(self, document_key: int) -> None:
-        for window, callback in tuple(self._callbacks.get(document_key, {}).values()):
-            document = self._documents.get(document_key)
+        if self._documents.get(document_key) is None:
+            return
+        for _window, callback in tuple(self._callbacks.get(document_key, {}).values()):
             try:
-                view = window.activeView()
-                if document is not None and view is not None and view.document() == document:
-                    callback()
+                callback()
             except RuntimeError:
                 continue
 
