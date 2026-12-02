@@ -2,14 +2,16 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
-from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtGui import QIcon, QPixmap
+from PyQt5.QtCore import QSize, Qt, QTimer
+from PyQt5.QtGui import QIcon, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QDialog,
     QDialogButtonBox,
     QLabel,
     QLineEdit,
+    QStyle,
+    QStyledItemDelegate,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -264,6 +266,40 @@ class LayerSelectionDialog(QDialog):
             self.accept()
 
 
+INSERTION_POSITION_ROLE = Qt.ItemDataRole.UserRole + 1
+INSERTION_ROW_HEIGHT = 10
+
+
+class InsertionLineDelegate(QStyledItemDelegate):
+    """Render insertion rows as thin, hover-highlighted gaps between layers."""
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex) -> None:
+        if not index.data(INSERTION_POSITION_ROLE):
+            super().paint(painter, option, index)
+            return
+
+        hovered = bool(option.state & QStyle.State_MouseOver)
+        selected = bool(option.state & QStyle.State_Selected)
+        painter.save()
+        if hovered or selected:
+            pen = QPen(option.palette.color(option.palette.ColorRole.Highlight), 2)
+        else:
+            color = option.palette.color(option.palette.ColorRole.Mid)
+            color.setAlpha(72)
+            pen = QPen(color, 1)
+
+        painter.setPen(pen)
+        y = option.rect.center().y()
+        painter.drawLine(option.rect.left() + 2, y, option.rect.right() - 2, y)
+        painter.restore()
+
+    def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:
+        size = super().sizeHint(option, index)
+        if index.data(INSERTION_POSITION_ROLE):
+            return QSize(size.width(), INSERTION_ROW_HEIGHT)
+        return size
+
+
 class InsertionPositionDialog(QDialog):
     """Choose a structural insertion position immediately above a layer or group."""
 
@@ -312,7 +348,13 @@ class InsertionPositionDialog(QDialog):
         self.tree = QTreeWidget(self)
         self.tree.setHeaderHidden(True)
         self.tree.setIconSize(QPixmap(THUMBNAIL_SIZE, THUMBNAIL_SIZE).size())
-        self.tree.setUniformRowHeights(True)
+        # Insertion rows need their own narrow height; layer rows retain the
+        # normal thumbnail-sized height.
+        self.tree.setUniformRowHeights(False)
+        self.tree.setMouseTracking(True)
+        self.tree.viewport().setMouseTracking(True)
+        self.tree.viewport().setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+        self.tree.setItemDelegateForColumn(0, InsertionLineDelegate(self.tree))
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.tree.itemDoubleClicked.connect(self._accept_on_double_click)
         layout.addWidget(self.tree, 1)
@@ -388,9 +430,12 @@ class InsertionPositionDialog(QDialog):
         node_id = str(node.uniqueId())
         if node_id in self._position_indices:
             position_item = QTreeWidgetItem(parent_item)
-            position_item.setText(0, f"↳ Insert above {node.name()}")
+            position_item.setText(0, "")
             position_item.setToolTip(0, f"Insert above {node.name()}")
             position_item.setData(0, Qt.ItemDataRole.UserRole, node_id)
+            position_item.setData(0, INSERTION_POSITION_ROLE, True)
+            position_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
+            position_item.setSizeHint(0, QSize(0, INSERTION_ROW_HEIGHT))
             self._position_items[node_id] = position_item
 
         node_item = QTreeWidgetItem(parent_item)
@@ -399,6 +444,7 @@ class InsertionPositionDialog(QDialog):
         node_item.setIcon(0, self._thumbnail_icon(node))
         node_item.setData(0, Qt.ItemDataRole.UserRole, None)
         node_item.setFlags(node_item.flags() & ~Qt.ItemFlag.ItemIsSelectable)
+        node_item.setSizeHint(0, QSize(0, THUMBNAIL_SIZE + 4))
         self._items_by_id[node_id] = node_item
 
         if node.type() == "grouplayer":
