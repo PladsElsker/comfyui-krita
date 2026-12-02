@@ -201,25 +201,29 @@ class LayerUtils:
 
         try:
             inserted = relative_path.parent.addChildNode(node, relative_path.sibling)
-        except RuntimeError:
+        except Exception:
             if node.parentNode() is not None:
                 return
             LOGGER.exception("Krita could not insert the generated layer at its saved position")
-
-            relative_path = cls._root_insertion_path(document)
-            if relative_path is None or not relative_path.parent.addChildNode(node, None):
-                message = "Krita rejected the generated layer at both its saved position and the document root"
-                raise RuntimeError(message) from None
-            return
+            inserted = False
 
         if inserted or node.parentNode() is not None:
             return
 
         if relative_path.sibling is not None:
             LOGGER.warning("Krita rejected the saved insertion position; retrying at the document root")
-            root_path = cls._root_insertion_path(document)
-            if root_path is not None and root_path.parent.addChildNode(node, None):
-                return
+
+        root_path = cls._root_insertion_path(document)
+        if root_path is not None:
+            try:
+                inserted_at_root = root_path.parent.addChildNode(node, None)
+            except Exception:
+                if node.parentNode() is not None:
+                    return
+                LOGGER.exception("Krita could not insert the generated layer at the document root")
+            else:
+                if inserted_at_root or node.parentNode() is not None:
+                    return
 
         message = "Krita rejected the generated layer insertion at its saved position and document root"
         raise RuntimeError(message)

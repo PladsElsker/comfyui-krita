@@ -78,7 +78,8 @@ def insert_png_image(
     width, height, pixel_data = _decode_png(image_data)
     node = _create_populated_layer(document, layer_name, width, height, pixel_data)
 
-    # Keep the existing target-resolution/rebasing implementation intact.
+    # Resolve the saved position against the current tree; an unresolvable
+    # in-flight position falls back to the document root to preserve the image.
     LayerUtils.insert_node(document, node, path)
     parent = node.parentNode()
     if parent is None:
