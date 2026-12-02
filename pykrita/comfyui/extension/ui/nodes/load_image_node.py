@@ -222,11 +222,8 @@ class LoadImageNode(ComfyUiNode):
         self._latest_capture = None
         self._live_refresh_timer.stop()
         self._change_tracker.unwatch(self.document, self)
-        self.set_action_buttons([])
-        self.edit_button.hide()
-        self.edit_button.setEnabled(False)
-        self.edit_button.setParent(None)
-        self.edit_button.deleteLater()
+        # The node row owns its action widgets. NodeListWidget hides, detaches,
+        # and deletes the row itself; do not orphan the child button here.
         self._pending_state = None
 
     def apply(self, node_state: UiNodeState) -> None:
