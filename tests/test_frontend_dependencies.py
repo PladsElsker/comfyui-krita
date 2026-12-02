@@ -358,7 +358,7 @@ def test__given_krita_output_node__when_krita_state_updates__then_metadata_widge
     )
 
     assert updated_state["document_id"] == "krita-document-1"
-    assert updated_state["path"] == [{"quuid": null, "type": "insertion"}]
+    assert updated_state["path"] == [{"quuid": None, "type": "insertion"}]
 
 
 def test__given_nested_subgraph__when_get_internal_krita_nodes__then_nested_node_is_found(
