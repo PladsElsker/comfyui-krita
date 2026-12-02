@@ -557,8 +557,6 @@ class ComfyKritaBridge(QObject):
             "id": state.id,
             "type": state.type,
             "document_id": state.document_id,
-            "insert_direction": state.insert_direction,
-            "layer_name": state.layer_name,
             "path": [
                 {
                     "quuid": str(token.quuid) if token.quuid is not None else None,

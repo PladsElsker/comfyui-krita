@@ -1,6 +1,6 @@
 from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 NodeDirection = Literal["input", "output"]
 
@@ -33,7 +33,17 @@ class DocumentMappingResponse(BaseModel):
 
 class FlatLayerToken(BaseModel):
     quuid: Any | None
-    type: Literal["layer", "group_start", "group_end", "target"]
+    type: Literal["layer", "group_start", "group_end", "insertion", "target"]
+
+    @model_validator(mode="before")
+    @classmethod
+    def migrate_target_marker(cls, value: object) -> object:
+        if not isinstance(value, dict) or value.get("type") != "target":
+            return value
+        migrated = dict(value)
+        migrated["type"] = "insertion"
+        migrated["quuid"] = None
+        return migrated
 
     def __hash__(self) -> int:
         q = str(self.quuid if self.quuid is not None else "")
@@ -53,9 +63,14 @@ class UiNodeState(BaseModel):
 
 
 class SaveImageState(UiNodeState):
-    insert_direction: Literal["above", "below"]
     path: list[FlatLayerToken]
-    layer_name: str
+
+    @property
+    def has_insertion_position(self) -> bool:
+        markers = [index for index, token in enumerate(self.path) if token.type == "insertion"]
+        if len(markers) != 1 or markers[0] == 0:
+            return False
+        return self.path[markers[0] - 1].type in {"layer", "group_end"}
 
 
 class LoadImageState(UiNodeState):

@@ -16,6 +16,10 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..models import FlatLayerToken
+from .utils import LayerUtils
+
+
 if TYPE_CHECKING:
     from krita import Document, Node
 
@@ -215,6 +219,220 @@ class LayerSelectionDialog(QDialog):
     def _accept_on_double_click(self, _item: QTreeWidgetItem, _column: int) -> None:
         if self._population_complete and self.selected_nodes():
             self.accept()
+
+
+
+class InsertionPositionDialog(QDialog):
+    """Choose a structural insertion position immediately above a layer or group."""
+
+    def __init__(
+        self,
+        document: Document,
+        *,
+        selected_path: list[FlatLayerToken] | None = None,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setObjectName("InsertionPositionDialog")
+        self.document = document
+        self._tokens = LayerUtils.to_flat_tokens(document.topLevelNodes())
+        self._position_indices = LayerUtils.insertion_position_indices(self._tokens)
+        self._position_items: dict[str, QTreeWidgetItem] = {}
+        self._items_by_id: dict[str, QTreeWidgetItem] = {}
+
+        self._selected_position_index: int | None = None
+        if selected_path:
+            marker_indices = [index for index, token in enumerate(selected_path) if token.type == "insertion"]
+            if len(marker_indices) == 1:
+                marker_index = marker_indices[0]
+                snapshot = [token for token in selected_path if token.type != "insertion"]
+                if snapshot == self._tokens:
+                    self._selected_position_index = marker_index
+
+        self.setWindowTitle("Choose insertion position")
+        self.setMinimumSize(480, 540)
+        self.resize(560, 680)
+
+        layout = QVBoxLayout(self)
+        description = QLabel(
+            "Choose where generated images should be inserted. Each position inserts above its layer or group.",
+            self,
+        )
+        description.setWordWrap(True)
+        layout.addWidget(description)
+
+        self.search_input = QLineEdit(self)
+        self.search_input.setPlaceholderText("Filter layers…")
+        self.search_input.textChanged.connect(self._filter_items)
+        self.search_input.setEnabled(False)
+        layout.addWidget(self.search_input)
+
+        self.tree = QTreeWidget(self)
+        self.tree.setHeaderHidden(True)
+        self.tree.setIconSize(QPixmap(THUMBNAIL_SIZE, THUMBNAIL_SIZE).size())
+        self.tree.setUniformRowHeights(True)
+        self.tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.tree.itemDoubleClicked.connect(self._accept_on_double_click)
+        layout.addWidget(self.tree, 1)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
+            parent=self,
+        )
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+        self._pending_nodes = list(self.document.topLevelNodes())
+        self._population_timer = QTimer(self)
+        self._population_timer.setSingleShot(True)
+        self._population_timer.timeout.connect(self._populate_chunk)
+        self._population_complete = False
+        self._ok_button = buttons.button(QDialogButtonBox.StandardButton.Ok)
+        self._ok_button.setEnabled(False)
+        self._population_timer.start(0)
+
+    def selected_path(self) -> list[FlatLayerToken] | None:
+        selected_items = self.tree.selectedItems()
+        if len(selected_items) != 1:
+            return None
+        layer_id = selected_items[0].data(0, Qt.ItemDataRole.UserRole)
+        if layer_id is None:
+            return None
+        position_index = self._position_indices.get(str(layer_id))
+        if position_index is None:
+            return None
+        path = list(self._tokens)
+        path.insert(position_index, FlatLayerToken(quuid=None, type="insertion"))
+        return path
+
+    def accept(self) -> None:
+        if not self._population_complete:
+            return
+        if self.selected_path() is None:
+            self.search_input.setPlaceholderText("Select an insertion position to continue")
+            self.tree.setFocus()
+            return
+        super().accept()
+
+    def reject(self) -> None:
+        self._population_timer.stop()
+        super().reject()
+
+    def _populate_chunk(self) -> None:
+        for _ in range(min(32, len(self._pending_nodes))):
+            node = self._pending_nodes.pop()
+            parent_node = node.parentNode()
+            if parent_node is None or parent_node.uniqueId() == self.document.rootNode().uniqueId():
+                parent_item = self.tree.invisibleRootItem()
+            else:
+                parent_item = self._items_by_id.get(str(parent_node.uniqueId()))
+            if parent_item is None:
+                continue
+            self._add_node(node, parent_item)
+            if node.type() == "grouplayer":
+                self._pending_nodes.extend(node.childNodes())
+
+        if self._pending_nodes:
+            self._population_timer.start(0)
+            return
+
+        self._restore_selection()
+        self._population_complete = True
+        self._ok_button.setEnabled(True)
+        self.search_input.setEnabled(True)
+
+    def _add_node(self, node: Node, parent_item: QTreeWidgetItem) -> None:
+        node_id = str(node.uniqueId())
+        if node.type() in SELECTABLE_LAYER_TYPES and node_id in self._position_indices:
+            position_item = QTreeWidgetItem(parent_item)
+            position_item.setText(0, "↳ Insert above")
+            position_item.setToolTip(0, f"Insert above {node.name()}")
+            position_item.setData(0, Qt.ItemDataRole.UserRole, node_id)
+            self._position_items[node_id] = position_item
+
+        node_item = QTreeWidgetItem(parent_item)
+        node_item.setText(0, node.name())
+        node_item.setToolTip(0, f"{node.name()} — {node.type()}")
+        node_item.setIcon(0, self._thumbnail_icon(node))
+        node_item.setData(0, Qt.ItemDataRole.UserRole, None)
+        node_item.setFlags(node_item.flags() & ~Qt.ItemFlag.ItemIsSelectable)
+        self._items_by_id[node_id] = node_item
+
+        if node.type() == "grouplayer":
+            try:
+                node_item.setExpanded(not node.collapsed())
+            except RuntimeError:
+                node_item.setExpanded(False)
+
+    def _restore_selection(self) -> None:
+        if self._selected_position_index is None:
+            return
+        for node_id, position_index in self._position_indices.items():
+            if position_index != self._selected_position_index:
+                continue
+            item = self._position_items.get(node_id)
+            if item is None:
+                continue
+            item.setSelected(True)
+            self.tree.setCurrentItem(item)
+            parent_item = item.parent()
+            while parent_item is not None:
+                parent_item.setExpanded(True)
+                parent_item = parent_item.parent()
+            return
+
+    @staticmethod
+    def _thumbnail_icon(node: Node) -> QIcon:
+        try:
+            thumbnail = node.thumbnail(THUMBNAIL_SIZE, THUMBNAIL_SIZE)
+            if thumbnail is not None and not thumbnail.isNull():
+                return QIcon(QPixmap.fromImage(thumbnail))
+        except (RuntimeError, TypeError):
+            pass
+        try:
+            return node.icon()
+        except (AttributeError, RuntimeError):
+            return QIcon()
+
+    def _filter_items(self, text: str) -> None:
+        query = text.casefold().strip()
+
+        def update_visibility(item: QTreeWidgetItem) -> bool:
+            child_matches = False
+            for index in range(item.childCount()):
+                child_matches = update_visibility(item.child(index)) or child_matches
+            own_match = query in item.text(0).casefold()
+            visible = not query or own_match or child_matches
+            item.setHidden(not visible)
+            if query and child_matches:
+                item.setExpanded(True)
+            return visible
+
+        root = self.tree.invisibleRootItem()
+        for index in range(root.childCount()):
+            update_visibility(root.child(index))
+
+    def _accept_on_double_click(self, item: QTreeWidgetItem, _column: int) -> None:
+        if self._population_complete and item.data(0, Qt.ItemDataRole.UserRole) is not None:
+            self.accept()
+
+
+def select_insertion_position(
+    document: Document,
+    *,
+    selected_path: list[FlatLayerToken] | None = None,
+    parent: QWidget | None = None,
+) -> list[FlatLayerToken] | None:
+    dialog = InsertionPositionDialog(
+        document,
+        selected_path=selected_path,
+        parent=parent,
+    )
+    if dialog.exec_() != QDialog.DialogCode.Accepted:
+        return None
+    return dialog.selected_path()
+
 
 
 def select_layers(

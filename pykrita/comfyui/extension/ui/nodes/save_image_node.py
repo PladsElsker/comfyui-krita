@@ -1,16 +1,16 @@
 import logging
-from typing import ClassVar, Literal, cast
+from typing import ClassVar, cast
 
 from krita import DockWidget, Document, Node as KritaNode, Window
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QPalette
 
 from comfyui.extension.layer_tree.document_change_tracker import document_change_tracker
-from comfyui.extension.layer_tree.selection_modal import select_layers
+from comfyui.extension.layer_tree.selection_modal import select_insertion_position
 from comfyui.extension.layer_tree.utils import LayerUtils
 from comfyui.extension.models import FlatLayerToken, Node, SaveImageState, UiNodeState
 from comfyui.extension.ui.icons import SAVE_ICON
-from comfyui.extension.ui.micro.buttons import DirectionButton, TargetEditButton
+from comfyui.extension.ui.micro.buttons import TargetEditButton
 
 from .comfyui_node import ComfyUiNode
 
@@ -26,180 +26,162 @@ class SaveImageNode(ComfyUiNode):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, on=True)
         self.window = window
         self.document = document
-        self.layer_name = "Not set"
-        self.layer_path: list[FlatLayerToken] = []
-        self._applying_state = False
+        self.insertion_path: list[FlatLayerToken] = []
         self._modal_active = False
-        self._target_node_id: str | None = None
         self._change_tracker = document_change_tracker()
 
         self.set_title_text(node.name)
-        self._update_layer_name(self.layer_name, is_set=False)
+        self._update_position_info(is_set=False)
+        self._configure_position_edit_style()
 
-        self._configure_target_edit_style()
-
-        self.direction_button = DirectionButton()
-        self.direction_button.changed_to_above.connect(self._set_above_direction)
-        self.direction_button.changed_to_below.connect(self._set_below_direction)
-
-        self.target_button = TargetEditButton()
-        self.target_button.clicked.connect(self._toggle_target_editing)
-
-        self.set_action_buttons([self.direction_button, self.target_button])
+        self.position_button = TargetEditButton()
+        self.position_button.setToolTip("Choose insertion position")
+        self.position_button.clicked.connect(self._toggle_position_editing)
+        self.set_action_buttons([self.position_button])
 
         self._change_tracker.watch(document, window, self, self._on_document_changed)
 
-    def initialize_state(self) -> None:
-        if self.layer_path:
-            return
+    @staticmethod
+    def _not_set_path() -> list[FlatLayerToken]:
+        return [FlatLayerToken(quuid=None, type="insertion")]
 
-        self.layer_path = [FlatLayerToken(quuid=None, type="target")]
-        self._update_layer_name("Not set", is_set=False)
+    @staticmethod
+    def _path_has_marker(path: list[FlatLayerToken]) -> bool:
+        return sum(token.type == "insertion" for token in path) == 1
+
+    @classmethod
+    def _path_is_configured(cls, path: list[FlatLayerToken]) -> bool:
+        if not cls._path_has_marker(path):
+            return False
+        marker_index = next(index for index, token in enumerate(path) if token.type == "insertion")
+        return marker_index > 0 and path[marker_index].quuid is None
+
+    def initialize_state(self) -> None:
+        if self.insertion_path:
+            return
+        self.insertion_path = self._not_set_path()
+        self._update_position_info(is_set=False)
         self._consolidate_state()
 
     def cleanup(self) -> None:
         self._change_tracker.unwatch(self.document, self)
-        self._set_target_editing_feedback(editing=False)
+        self._set_position_editing_feedback(editing=False)
 
     def apply(self, node_state: UiNodeState) -> None:
         state = cast("SaveImageState", node_state)
-        self._applying_state = True
-        try:
-            self.layer_path = list(state.path)
-            self.layer_name = state.layer_name
-            marker = next((token for token in self.layer_path if token.type == "target"), None)
-            target_id = str(marker.quuid) if marker is not None and marker.quuid is not None else None
-            self._target_node_id = target_id
-            self._update_layer_name(self.layer_name, is_set=target_id is not None)
+        incoming_path = list(state.path)
+        configured = self._path_is_configured(incoming_path)
+        if configured:
+            try:
+                rebased_path = LayerUtils.rebase_position(self.document, incoming_path)
+            except (RuntimeError, ValueError):
+                LOGGER.exception("Could not rebase the synchronized Save Image insertion position")
+                rebased_path = None
+            if rebased_path is None:
+                incoming_path = self._not_set_path()
+            else:
+                incoming_path = rebased_path
+        else:
+            incoming_path = self._not_set_path()
 
-            should_insert_below = state.insert_direction == "below"
-            if self.direction_button.is_inserting_below() != should_insert_below:
-                self.direction_button.toggle_state()
-        finally:
-            self._applying_state = False
+        changed = incoming_path != self.insertion_path
+        self.insertion_path = incoming_path
+        self._update_position_info(is_set=self._path_is_configured(self.insertion_path))
+        if changed:
+            self._consolidate_state()
 
-    def _toggle_target_editing(self, _checked: bool) -> None:
+    def _toggle_position_editing(self, _checked: bool) -> None:
         if self._modal_active:
             return
 
         self._modal_active = True
-        self._set_target_editing_feedback(editing=True)
+        self._set_position_editing_feedback(editing=True)
         try:
-            selected_nodes = select_layers(
+            selected_path = select_insertion_position(
                 self.document,
-                mode="single",
-                selected_ids=[self._target_node_id] if self._target_node_id else None,
+                selected_path=self.insertion_path if self._path_is_configured(self.insertion_path) else None,
                 parent=self,
             )
-            if selected_nodes:
-                self._set_target(selected_nodes[0])
+            if selected_path is not None:
+                self._set_insertion_position(selected_path)
         finally:
             self._modal_active = False
-            self._set_target_editing_feedback(editing=False)
+            self._set_position_editing_feedback(editing=False)
 
-    def _set_target(self, target: KritaNode) -> None:
-        direction = "below" if self.direction_button.is_inserting_below() else "above"
-        path = LayerUtils.capture_target(self.document, target, direction)
-        self._target_node_id = str(target.uniqueId())
-        self.layer_path = path
-        self._update_layer_name(target.name())
+    def _set_insertion_position(self, path: list[FlatLayerToken]) -> None:
+        try:
+            rebased_path = LayerUtils.rebase_position(self.document, path)
+        except (RuntimeError, ValueError):
+            LOGGER.exception("Could not validate the selected Save Image insertion position")
+            rebased_path = None
+
+        self.insertion_path = rebased_path if rebased_path is not None else self._not_set_path()
+        self._update_position_info(is_set=rebased_path is not None)
         self._consolidate_state()
 
     def _on_document_changed(self) -> None:
-        if self._modal_active or self._target_node_id is None:
+        if self._modal_active or not self._path_is_configured(self.insertion_path):
             return
 
-        target = LayerUtils.find_target_node(self.document, self.layer_path)
-        if target is None:
-            self._clear_deleted_target(self._target_node_id)
-            return
-
-        direction = "below" if self.direction_button.is_inserting_below() else "above"
         try:
-            path = LayerUtils.capture_target(self.document, target, direction)
+            rebased_path = LayerUtils.rebase_position(self.document, self.insertion_path)
         except (RuntimeError, ValueError):
-            LOGGER.exception("Could not refresh the Krita output target position")
+            LOGGER.exception("Could not rebase the Save Image insertion position after a document change")
+            rebased_path = None
+
+        if rebased_path is None:
+            self.insertion_path = self._not_set_path()
+            self._update_position_info(is_set=False)
+            self._consolidate_state()
             return
 
-        target_name = target.name()
-        if path == self.layer_path and target_name == self.layer_name:
-            return
+        if rebased_path != self.insertion_path:
+            self.insertion_path = rebased_path
+            self._update_position_info(is_set=True)
+            self._consolidate_state()
 
-        self.layer_path = path
-        self._update_layer_name(target_name)
-        self._consolidate_state()
-
-    def _clear_deleted_target(self, target_id: str) -> None:
-        if self._target_node_id != target_id:
-            return
-
-        # In-flight prompts retain their own path snapshot. Future prompts
-        # insert at the document root until the user chooses another target.
-        self._target_node_id = None
-        self.layer_path = [FlatLayerToken(quuid=None, type="target")]
-        self._update_layer_name("Not set", is_set=False)
-        self._consolidate_state()
-
-    def _configure_target_edit_style(self) -> None:
+    def _configure_position_edit_style(self) -> None:
         highlight = self.palette().color(QPalette.ColorRole.Highlight)
         background = QColor(highlight)
         background.setAlpha(24)
         self.setStyleSheet(
-            'QWidget#SaveImageNode[targetEditing="true"] {'
+            'QWidget#SaveImageNode[positionEditing="true"] {'
             f"border: 1px solid {highlight.name()};"
             "border-radius: 5px;"
             f"background-color: rgba({background.red()}, {background.green()}, {background.blue()}, {background.alpha()});"
             "}"
         )
-        self.setProperty("targetEditing", False)  # noqa: FBT003
+        self.setProperty("positionEditing", False)  # noqa: FBT003
 
-    def _set_target_editing_feedback(self, *, editing: bool) -> None:
-        self.target_button.set_editing(editing)
-        self.setProperty("targetEditing", editing)
+    def _set_position_editing_feedback(self, *, editing: bool) -> None:
+        self.position_button.set_editing(editing)
+        self.setProperty("positionEditing", editing)
         self.style().unpolish(self)
         self.style().polish(self)
         self.update()
 
-    def _set_above_direction(self) -> None:
-        self._set_direction("above")
-
-    def _set_below_direction(self) -> None:
-        self._set_direction("below")
-
-    def _set_direction(self, direction: Literal["above", "below"]) -> None:
-        if self._applying_state:
-            return
-
-        if self.layer_path:
-            self.layer_path = LayerUtils.set_target_direction(self.layer_path, direction)
-
-        self._consolidate_state()
-
-    def _update_layer_name(self, name: str, *, is_set: bool = True) -> None:
-        self.layer_name = name
+    def _update_position_info(self, *, is_set: bool) -> None:
         if is_set:
             disabled_color = self.layer_info_text.palette().color(QPalette.ColorGroup.Normal, QPalette.ColorRole.Highlight)
             self.layer_info_text.setStyleSheet(f"color: {disabled_color.name()};")
-            self.set_info_text(f'Layer: "{name}"')
+            self.set_info_text("Insertion position set")
         else:
             highlight = self.palette().color(QPalette.ColorRole.BrightText)
             self.layer_info_text.setStyleSheet(f"color: {highlight.name()}; font-weight: bold;")
-            self.set_info_text("Layer: Not set")
+            self.set_info_text("Insertion position: Not set")
 
     def insert_image_node(self, image_node: KritaNode, path: list[FlatLayerToken]) -> None:
-        """Insert an output image using the path registered with its ComfyUI prompt."""
+        """Insert a generated image at the rebased structural position captured by its prompt."""
         LayerUtils.insert_node(self.document, image_node, path)
 
     def _consolidate_state(self) -> None:
-        if not self.layer_path:
+        if not self.insertion_path:
             return
 
         state = SaveImageState(
             id=self.id,
             type=self.type,
             document_id=self.document_id,
-            insert_direction="below" if self.direction_button.is_inserting_below() else "above",
-            path=self.layer_path,
-            layer_name=self.layer_name,
+            path=self.insertion_path,
         )
         self.state_changed.emit(state)

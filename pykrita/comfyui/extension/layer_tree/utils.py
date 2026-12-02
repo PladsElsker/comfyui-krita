@@ -48,89 +48,92 @@ class LayerUtils:
         return result
 
     @staticmethod
-    def _target_insertion_index(
-        tokens: list[FlatLayerToken],
-        target_id: str,
-        direction: Literal["above", "below"],
-    ) -> int:
+    def insertion_position_indices(tokens: list[FlatLayerToken]) -> dict[str, int]:
+        """Map every insertable layer/group UUID to the token index immediately above it."""
+        group_ends = {
+            str(token.quuid): index
+            for index, token in enumerate(tokens)
+            if token.type == "group_end"
+        }
+        positions: dict[str, int] = {}
         for index, token in enumerate(tokens):
-            if str(token.quuid) != target_id:
+            if token.quuid is None:
                 continue
-
-            # Krita childNodes() is ordered bottom-most to top-most. The
-            # target marker is therefore placed before a layer for "below"
-            # and after it for "above".
+            node_id = str(token.quuid)
             if token.type == "layer":
-                return index if direction == "below" else index + 1
-
-            if token.type == "group_start":
-                group_end = next(
-                    (
-                        end_index
-                        for end_index in range(index + 1, len(tokens))
-                        if tokens[end_index].type == "group_end" and str(tokens[end_index].quuid) == target_id
-                    ),
-                    None,
-                )
+                positions[node_id] = index + 1
+            elif token.type == "group_start":
+                group_end = group_ends.get(node_id)
                 if group_end is None:
-                    message = f"Could not find the closing token for group {target_id}"
+                    message = f"Could not find the closing token for group {node_id}"
                     raise ValueError(message)
-
-                return index if direction == "below" else group_end + 1
-
-        message = f"Target {target_id} is not present in the layer snapshot"
-        raise ValueError(message)
+                # A group is an anchor in its parent's list, so place the marker
+                # after its complete subtree rather than inside the group.
+                positions[node_id] = group_end + 1
+        return positions
 
     @classmethod
-    def capture_target(
+    def capture_insertion_position(
         cls,
         document: Document,
-        target: Node,
-        direction: Literal["above", "below"],
+        anchor: Node,
     ) -> list[FlatLayerToken]:
         tokens = cls.to_flat_tokens(document.topLevelNodes())
-        target_id = str(target.uniqueId())
-        marker_index = cls._target_insertion_index(tokens, target_id, direction)
-        tokens.insert(marker_index, FlatLayerToken(quuid=target.uniqueId(), type="target"))
+        position_index = cls.insertion_position_indices(tokens).get(str(anchor.uniqueId()))
+        if position_index is None:
+            message = f"Layer {anchor.uniqueId()} is not present in the layer snapshot"
+            raise ValueError(message)
+        tokens.insert(position_index, FlatLayerToken(quuid=None, type="insertion"))
         return tokens
 
+    @staticmethod
+    def _insertion_marker_index(path: list[FlatLayerToken]) -> int:
+        marker_indices = [index for index, token in enumerate(path) if token.type == "insertion"]
+        if len(marker_indices) != 1:
+            message = f"Expected one insertion marker, found {len(marker_indices)}"
+            raise ValueError(message)
+        marker_index = marker_indices[0]
+        if path[marker_index].quuid is not None:
+            message = "An insertion marker must not reference a Krita layer"
+            raise ValueError(message)
+        return marker_index
+
     @classmethod
-    def set_target_direction(
+    def _rebase_insertion_position(
         cls,
         path: list[FlatLayerToken],
-        direction: Literal["above", "below"],
-    ) -> list[FlatLayerToken]:
-        marker_indices = [index for index, token in enumerate(path) if token.type == "target"]
-        if len(marker_indices) != 1:
-            message = f"Expected one target marker, found {len(marker_indices)}"
-            raise ValueError(message)
-
-        marker = path[marker_indices[0]]
-        if marker.quuid is None:
-            return list(path)
-
-        tokens = [token for token in path if token.type != "target"]
-        marker_index = cls._target_insertion_index(tokens, str(marker.quuid), direction)
-        tokens.insert(marker_index, marker)
-        return tokens
-
-    @classmethod
-    def find_target_node(cls, document: "Document", path: list[FlatLayerToken]) -> Node | None:
-        marker = next((token for token in path if token.type == "target"), None)
-        if marker is None or marker.quuid is None:
+        current_tokens: list[FlatLayerToken],
+    ) -> tuple[list[FlatLayerToken], FlatLayerToken | None, FlatLayerToken] | None:
+        marker_index = cls._insertion_marker_index(path)
+        # A marker by itself is the explicit Not set state, not a position
+        # that should be rebased into the document root.
+        if len(path) == 1:
             return None
 
-        target_id = str(marker.quuid)
-        return next(
-            (node for node in cls.flatten_tree(document.topLevelNodes()) if str(node.uniqueId()) == target_id),
-            None,
-        )
+        rebased, parent_token, sibling_token = cls.rebase(path, current_tokens)
+        # In Krita's bottom-to-top token order, the token immediately before
+        # the marker identifies the sibling below the insertion position.
+        # No sibling means the marker is at the end of that sibling list.
+        if sibling_token is None or sibling_token.type not in {"layer", "group_end"} or sibling_token.quuid is None:
+            return None
+        return rebased, parent_token, sibling_token
+
+    @classmethod
+    def rebase_position(
+        cls,
+        document: Document,
+        path: list[FlatLayerToken],
+    ) -> list[FlatLayerToken] | None:
+        """Rebase a saved insertion position; return None if it now ends a sibling list."""
+        current_tokens = cls.to_flat_tokens(document.topLevelNodes())
+        details = cls._rebase_insertion_position(path, current_tokens)
+        return details[0] if details is not None else None
 
     @classmethod
     def insert_node(cls, document: Document, node: Node, path: list[FlatLayerToken]) -> None:
         relative_path = cls.rebase_path(document, path)
         if relative_path is None:
-            message = "The rebased output insertion parent no longer exists"
+            message = "The rebased output insertion position is no longer valid"
             raise ValueError(message)
 
         if not relative_path.parent.addChildNode(node, relative_path.sibling):
@@ -139,22 +142,13 @@ class LayerUtils:
 
     @classmethod
     def rebase_path(cls, document: "Document", path: list[FlatLayerToken]) -> "LayerRelativePath | None":
-        target_markers = [token for token in path if token.type == "target"]
-        if len(target_markers) != 1:
-            message = f"Expected one target marker, found {len(target_markers)}"
-            raise ValueError(message)
-
         roots = document.topLevelNodes()
-        tokens = cls.to_flat_tokens(roots)
-        target_id = target_markers[0].quuid
+        current_tokens = cls.to_flat_tokens(roots)
+        details = cls._rebase_insertion_position(path, current_tokens)
+        if details is None:
+            return None
 
-        # A deleted or explicitly cleared target means ordinary insertion at
-        # the document root. Keep the prompt path intact; do not reuse its old gap.
-        target_exists = target_id is not None and any(str(token.quuid) == str(target_id) for token in tokens)
-        if not target_exists:
-            return LayerRelativePath(parent=document.rootNode(), sibling=None)
-
-        _rebased, parent_token, sibling_token = cls.rebase(path, tokens)
+        _rebased, parent_token, sibling_token = details
         all_layers = cls.flatten_tree(roots)
 
         if parent_token is None:
@@ -168,13 +162,12 @@ class LayerUtils:
         if parent is None:
             return None
 
-        if sibling_token is not None:
-            sibling = next(
-                (layer for layer in all_layers if str(layer.uniqueId()) == str(sibling_token.quuid)),
-                None,
-            )
-        else:
-            sibling = None
+        sibling = next(
+            (layer for layer in all_layers if str(layer.uniqueId()) == str(sibling_token.quuid)),
+            None,
+        )
+        if sibling is None:
+            return None
 
         return LayerRelativePath(parent=parent, sibling=sibling)
 
@@ -184,18 +177,20 @@ class LayerUtils:
         out_of_date: list[FlatLayerToken],
         up_to_date: list[FlatLayerToken],
     ) -> tuple[list[FlatLayerToken], FlatLayerToken | None, FlatLayerToken | None]:
-        if len([token for token in out_of_date if token.type == "target"]) != 1:
-            message = "The out of date branch must contain exactly one target"
+        if len([token for token in out_of_date if token.type == "insertion"]) != 1:
+            message = "The out of date branch must contain exactly one insertion marker"
             raise ValueError(message)
 
-        token_index, target = next((i, token) for i, token in enumerate(out_of_date) if token.type == "target")
-        assert target.quuid is not None  # noqa: S101
-
-        if any(token.type == "target" for token in up_to_date):
-            message = "The up to date branch must not contain any target"
+        token_index, marker = next((i, token) for i, token in enumerate(out_of_date) if token.type == "insertion")
+        if marker.quuid is not None:
+            message = "An insertion marker must not reference a Krita layer"
             raise ValueError(message)
 
-        out_of_date_no_token = [token for token in out_of_date if token.type != "target"]
+        if any(token.type == "insertion" for token in up_to_date):
+            message = "The up to date branch must not contain an insertion marker"
+            raise ValueError(message)
+
+        out_of_date_no_token = [token for token in out_of_date if token.type != "insertion"]
 
         matcher = SequenceMatcher(None, out_of_date_no_token, up_to_date)
         actions: list[FlatTokenAction] = []
