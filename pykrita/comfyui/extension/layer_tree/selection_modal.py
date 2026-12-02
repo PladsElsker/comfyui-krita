@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
-from PyQt5.QtCore import QSize, Qt, QTimer
-from PyQt5.QtGui import QIcon, QPainter, QPen, QPixmap
+from PyQt5.QtCore import QModelIndex, QSize, Qt, QTimer
+from PyQt5.QtGui import QIcon, QPainter, QPalette, QPen, QPixmap
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QDialog,
@@ -12,6 +12,7 @@ from PyQt5.QtWidgets import (
     QLineEdit,
     QStyle,
     QStyledItemDelegate,
+    QStyleOptionViewItem,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -282,9 +283,9 @@ class InsertionLineDelegate(QStyledItemDelegate):
         selected = bool(option.state & QStyle.State_Selected)
         painter.save()
         if hovered or selected:
-            pen = QPen(option.palette.color(option.palette.ColorRole.Highlight), 2)
+            pen = QPen(option.palette.color(QPalette.ColorRole.Highlight), 2)
         else:
-            color = option.palette.color(option.palette.ColorRole.Mid)
+            color = option.palette.color(QPalette.ColorRole.Mid)
             color.setAlpha(72)
             pen = QPen(color, 1)
 
