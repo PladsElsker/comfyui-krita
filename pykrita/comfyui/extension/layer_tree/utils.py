@@ -95,11 +95,7 @@ class LayerUtils:
         tokens = cls.to_flat_tokens(document.topLevelNodes())
         node_id = str(node.uniqueId())
         node_index = next(
-            (
-                index
-                for index, token in enumerate(tokens)
-                if token.type == "layer" and token.quuid is not None and str(token.quuid) == node_id
-            ),
+            (index for index, token in enumerate(tokens) if token.type == "layer" and token.quuid is not None and str(token.quuid) == node_id),
             None,
         )
         if node_index is None:
