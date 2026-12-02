@@ -1,6 +1,7 @@
 from krita import Document, Node
 from PyQt5.QtGui import QImage
 
+from comfyui.extension.layer_tree.document_change_tracker import document_change_tracker
 from comfyui.extension.layer_tree.utils import LayerUtils
 from comfyui.extension.models import FlatLayerToken
 
@@ -104,4 +105,8 @@ def insert_png_image(
         message = "The generated layer became detached during color conversion"
         raise RuntimeError(message)
 
+    # Krita model signals normally cover this too, but an explicit invalidation
+    # makes extension-driven insertions reliable even on versions where the
+    # Layers Docker model does not emit a structural notification.
+    document_change_tracker().notify_document_changed(document)
     return node, inserted_at_saved_position
