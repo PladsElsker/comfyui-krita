@@ -356,9 +356,7 @@ class InsertionPositionDialog(QDialog):
         self._tokens = LayerUtils.to_flat_tokens(document.topLevelNodes())
         self._above_position_indices = LayerUtils.insertion_position_indices(self._tokens)
         self._below_position_indices = {
-            str(token.quuid): index
-            for index, token in enumerate(self._tokens)
-            if token.quuid is not None and token.type in {"layer", "group_start"}
+            str(token.quuid): index for index, token in enumerate(self._tokens) if token.quuid is not None and token.type in {"layer", "group_start"}
         }
         self._items_by_id: dict[str, QTreeWidgetItem] = {}
         self._group_ids: set[str] = set()
@@ -393,7 +391,7 @@ class InsertionPositionDialog(QDialog):
         self.tree.setUniformRowHeights(True)
         self.tree.setMouseTracking(True)
         self.tree.viewport().setMouseTracking(True)
-        self.tree.viewport().setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+        self.tree.viewport().setAttribute(Qt.WidgetAttribute.WA_Hover, True)  # noqa: FBT003
         self.tree.viewport().installEventFilter(self)
         self._line_delegate = InsertionLineDelegate(self.tree)
         self.tree.setItemDelegateForColumn(0, self._line_delegate)
@@ -505,11 +503,7 @@ class InsertionPositionDialog(QDialog):
     def _last_visible_descendant_id(self, node_id: str) -> str:
         item = self._items_by_id[node_id]
         while item.isExpanded() and item.childCount() > 0:
-            visible_children = [
-                item.child(index)
-                for index in range(item.childCount() - 1, -1, -1)
-                if not item.child(index).isHidden()
-            ]
+            visible_children = [item.child(index) for index in range(item.childCount() - 1, -1, -1) if not item.child(index).isHidden()]
             if not visible_children:
                 break
             item = visible_children[0]
@@ -541,7 +535,7 @@ class InsertionPositionDialog(QDialog):
             return None
         return node_id, side, position_index
 
-    def eventFilter(self, watched: object, event: QEvent) -> bool:
+    def eventFilter(self, watched: object, event: QEvent) -> bool:  # noqa: N802
         if watched is self.tree.viewport():
             if event.type() == QEvent.Type.Leave:
                 self._line_delegate.set_preview_line(None)
@@ -552,11 +546,7 @@ class InsertionPositionDialog(QDialog):
             elif event.type() == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
                 target = self._target_at(event.pos())
                 self._selected_position = (target[0], target[1]) if target is not None else None
-                selected_line = (
-                    self._line_for_position(*self._selected_position)
-                    if self._selected_position is not None
-                    else None
-                )
+                selected_line = self._line_for_position(*self._selected_position) if self._selected_position is not None else None
                 self._line_delegate.set_selected_line(selected_line)
                 self._ok_button.setEnabled(self.selected_path() is not None)
                 return True
