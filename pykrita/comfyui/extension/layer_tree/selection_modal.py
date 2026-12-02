@@ -342,7 +342,7 @@ class InsertionPositionDialog(QDialog):
 
     def _add_node(self, node: Node, parent_item: QTreeWidgetItem) -> None:
         node_id = str(node.uniqueId())
-        if node.type() in SELECTABLE_LAYER_TYPES and node_id in self._position_indices:
+        if node_id in self._position_indices:
             position_item = QTreeWidgetItem(parent_item)
             position_item.setText(0, "↳ Insert above")
             position_item.setToolTip(0, f"Insert above {node.name()}")

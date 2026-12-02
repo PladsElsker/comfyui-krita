@@ -32,12 +32,12 @@ class DocumentMappingResponse(BaseModel):
 
 
 def _migrate_legacy_save_image_state(value: object) -> object:
-    """Convert legacy target-based snapshots into structural insertion positions."""
+    """Convert the legacy target marker in place without changing its saved gap."""
     if not isinstance(value, dict):
         return value
 
     state = dict(value)
-    direction = state.pop("insert_direction", "above")
+    state.pop("insert_direction", None)
     state.pop("layer_name", None)
     path = state.get("path")
     if not isinstance(path, list):
@@ -52,60 +52,25 @@ def _migrate_legacy_save_image_state(value: object) -> object:
         return state
 
     marker_index = marker_indices[0]
-    marker = path[marker_index]
-    anchor_id = marker.get("quuid")
-    insertion_marker = {"quuid": None, "type": "insertion"}
+    migrated_path = list(path)
+    migrated_path[marker_index] = {"quuid": None, "type": "insertion"}
 
-    if anchor_id is None:
-        state["path"] = [insertion_marker]
+    # A marker at the beginning of Krita's bottom-to-top token sequence has
+    # no sibling below it. Treat this legacy slot as Not set.
+    if marker_index == 0:
+        state["path"] = [{"quuid": None, "type": "insertion"}]
         return state
 
-    if direction == "above":
-        migrated_path = list(path)
-        migrated_path[marker_index] = insertion_marker
-        state["path"] = migrated_path
+    previous = migrated_path[marker_index - 1]
+    if (
+        not isinstance(previous, dict)
+        or previous.get("type") not in {"layer", "group_end"}
+        or previous.get("quuid") is None
+    ):
+        state["path"] = [{"quuid": None, "type": "insertion"}]
         return state
 
-    if direction != "below":
-        state["path"] = [insertion_marker]
-        return state
-
-    path_without_marker = [token for index, token in enumerate(path) if index != marker_index]
-    anchor_index = next(
-        (
-            index
-            for index, token in enumerate(path_without_marker)
-            if isinstance(token, dict)
-            and str(token.get("quuid")) == str(anchor_id)
-            and token.get("type") in {"layer", "group_start"}
-        ),
-        None,
-    )
-    if anchor_index is None:
-        state["path"] = [insertion_marker]
-        return state
-
-    anchor = path_without_marker[anchor_index]
-    if anchor.get("type") == "group_start":
-        group_end_index = next(
-            (
-                index
-                for index in range(anchor_index + 1, len(path_without_marker))
-                if isinstance(path_without_marker[index], dict)
-                and path_without_marker[index].get("type") == "group_end"
-                and str(path_without_marker[index].get("quuid")) == str(anchor_id)
-            ),
-            None,
-        )
-        if group_end_index is None:
-            state["path"] = [insertion_marker]
-            return state
-        insertion_index = group_end_index + 1
-    else:
-        insertion_index = anchor_index + 1
-
-    path_without_marker.insert(insertion_index, insertion_marker)
-    state["path"] = path_without_marker
+    state["path"] = migrated_path
     return state
 
 

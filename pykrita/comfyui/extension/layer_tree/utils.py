@@ -37,7 +37,7 @@ class LayerUtils:
                 continue
 
             node_children = node.childNodes()
-            is_parent = len(node_children) > 0 and cast("KritaLayerType", node.type()) == "grouplayer"
+            is_parent = cast("KritaLayerType", node.type()) == "grouplayer"
             if is_parent:
                 result.append(FlatLayerToken(quuid=node.uniqueId(), type="group_start"))
                 result += cls.to_flat_tokens(node_children)
@@ -94,6 +94,34 @@ class LayerUtils:
             raise ValueError(message)
         return marker_index
 
+    @staticmethod
+    def _expand_legacy_empty_groups(
+        path: list[FlatLayerToken],
+        current_tokens: list[FlatLayerToken],
+    ) -> list[FlatLayerToken]:
+        """Expand formerly empty groups in old snapshots to their current boundaries."""
+        group_ranges: dict[str, tuple[int, int]] = {}
+        group_starts: dict[str, int] = {}
+        for index, token in enumerate(current_tokens):
+            if token.quuid is None:
+                continue
+            node_id = str(token.quuid)
+            if token.type == "group_start":
+                group_starts[node_id] = index
+            elif token.type == "group_end" and node_id in group_starts:
+                group_ranges[node_id] = (group_starts[node_id], index)
+
+        expanded: list[FlatLayerToken] = []
+        for token in path:
+            node_id = str(token.quuid) if token.quuid is not None else None
+            group_range = group_ranges.get(node_id) if token.type == "layer" else None
+            if group_range is None:
+                expanded.append(token)
+                continue
+            start, end = group_range
+            expanded.extend(current_tokens[start : end + 1])
+        return expanded
+
     @classmethod
     def _rebase_insertion_position(
         cls,
@@ -106,7 +134,8 @@ class LayerUtils:
         if len(path) == 1:
             return None
 
-        rebased, parent_token, sibling_token = cls.rebase(path, current_tokens)
+        rebased_path = cls._expand_legacy_empty_groups(path, current_tokens)
+        rebased, parent_token, sibling_token = cls.rebase(rebased_path, current_tokens)
         # In Krita's bottom-to-top token order, the token immediately before
         # the marker identifies the sibling below the insertion position.
         # No sibling means the marker is at the end of that sibling list.
