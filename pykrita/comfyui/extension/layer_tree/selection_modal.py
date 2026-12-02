@@ -597,7 +597,6 @@ class InsertionPositionDialog(QDialog):
         for index in range(root.childCount()):
             update_visibility(root.child(index))
 
-
 def select_insertion_position(
     document: Document,
     *,
