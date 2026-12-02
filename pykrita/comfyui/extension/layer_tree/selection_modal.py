@@ -48,6 +48,25 @@ def iter_layer_nodes(parent: Node) -> list[Node]:
     return nodes
 
 
+def normalize_selected_layer_nodes(parent: Node, selected_ids: set[str]) -> list[Node]:
+    """Keep selected ancestors and omit any selected descendants they already include."""
+    selected_nodes: list[Node] = []
+    for layer in iter_layer_nodes(parent):
+        layer_id = str(layer.uniqueId())
+        if layer_id not in selected_ids:
+            continue
+
+        ancestor = layer.parentNode()
+        while ancestor is not None:
+            if str(ancestor.uniqueId()) in selected_ids:
+                break
+            ancestor = ancestor.parentNode()
+        else:
+            selected_nodes.append(layer)
+
+    return selected_nodes
+
+
 class LayerSelectionDialog(QDialog):
     """Shared hierarchy browser used by the Save Image and Load Image edit modes."""
 
@@ -119,23 +138,7 @@ class LayerSelectionDialog(QDialog):
         self._population_timer.start(0)
 
     def _normalized_nodes(self, selected_ids: set[str]) -> list[Node]:
-        """Return selected nodes in stack order, omitting descendants of selected groups."""
-        nodes = iter_layer_nodes(self.document.rootNode())
-        normalized: list[Node] = []
-        for node in nodes:
-            node_id = str(node.uniqueId())
-            if node_id not in selected_ids:
-                continue
-
-            ancestor = node.parentNode()
-            while ancestor is not None:
-                if str(ancestor.uniqueId()) in selected_ids:
-                    break
-                ancestor = ancestor.parentNode()
-            else:
-                normalized.append(node)
-
-        return normalized
+        return normalize_selected_layer_nodes(self.document.rootNode(), selected_ids)
 
     def selected_nodes(self) -> list[Node]:
         selected_ids = {
@@ -150,20 +153,23 @@ class LayerSelectionDialog(QDialog):
             self._ok_button.setEnabled(False)
             return
 
-        current_ids = tuple(str(node.uniqueId()) for node in self.selected_nodes())
-        changed = current_ids != self._original_selected_ids
-        has_selection = bool(current_ids) or self.allow_empty
-        self._ok_button.setEnabled(changed and has_selection)
+        has_selection = bool(self.selected_nodes()) or self.allow_empty
+        self._ok_button.setEnabled(self._selection_has_changed() and has_selection)
 
     def accept(self) -> None:
-        if not self._population_complete:
+        if not self._population_complete or not self._selection_has_changed():
             return
-        selected_nodes = self.selected_nodes()
-        if not selected_nodes and not self.allow_empty:
+
+        if not self.selected_nodes() and not self.allow_empty:
             self.search_input.setPlaceholderText("Select a layer to continue")
             self.tree.setFocus()
             return
+
         super().accept()
+
+    def _selection_has_changed(self) -> bool:
+        current_ids = tuple(str(node.uniqueId()) for node in self.selected_nodes())
+        return current_ids != self._original_selected_ids
 
     def _populate_chunk(self) -> None:
         # Bound work per event-loop turn so opening a large document does not

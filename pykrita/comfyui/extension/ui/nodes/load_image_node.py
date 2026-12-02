@@ -21,7 +21,11 @@ from PyQt5.QtGui import QImage
 
 from comfyui.extension.layer_tree.document_change_tracker import document_change_tracker
 from comfyui.extension.layer_tree.selection_exporter import capture_selected_layers_projection
-from comfyui.extension.layer_tree.selection_modal import iter_layer_nodes, select_layers
+from comfyui.extension.layer_tree.selection_modal import (
+    iter_layer_nodes,
+    normalize_selected_layer_nodes,
+    select_layers,
+)
 from comfyui.extension.models import LoadImageState, Node, UiNodeState
 from comfyui.extension.ui.icons import STACKS_ICON
 from comfyui.extension.ui.micro.buttons import TargetEditButton
@@ -229,8 +233,14 @@ class LoadImageNode(ComfyUiNode):
         self._apply_state(cast("LoadImageState", node_state))
 
     def _apply_state(self, state: LoadImageState) -> None:
-        self.layer_ids = list(state.layer_ids)
-        self.layer_names = list(state.layer_names)
+        selected_nodes = normalize_selected_layer_nodes(
+            self.document.rootNode(),
+            set(state.layer_ids),
+        )
+        self.layer_ids = [str(layer.uniqueId()) for layer in selected_nodes]
+        self.layer_names = [layer.name() for layer in selected_nodes]
+        state.layer_ids = list(self.layer_ids)
+        state.layer_names = list(self.layer_names)
         self.snapshot_revision = state.snapshot_revision
         self.snapshot_pending = state.snapshot_pending
         self.placeholder = state.placeholder
