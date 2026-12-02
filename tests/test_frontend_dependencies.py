@@ -784,7 +784,6 @@ def test__given_nested_graph_nodes_with_same_local_id__when_resolving_krita_node
     assert locator_ids == ["subgraph-a:42", "subgraph-b:42", "42"]
 
 
-
 def test__given_krita_load_image_node__when_websocket_snapshot_update_arrives__then_comfyui_preview_store_is_updated(
     default_page: Page,
 ) -> None:
@@ -887,7 +886,10 @@ def test__given_krita_load_image_node__when_websocket_snapshot_update_arrives__t
                 };
             }
             finally {
-                if(objectUrl) URL.revokeObjectURL(objectUrl);
+                if(objectUrl) {
+                    originalSetPreviews.call(nodeOutputStore, String(node.id), []);
+                    URL.revokeObjectURL(objectUrl);
+                }
                 nodeOutputStore.setNodePreviewsByLocatorId = originalSetPreviews;
                 window.fetch = originalFetch;
                 app.graph.nodes.splice(app.graph.nodes.indexOf(node), 1);
