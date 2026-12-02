@@ -1,11 +1,14 @@
-from difflib import SequenceMatcher
+import logging
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from typing import Literal, cast
 
 from krita import Document, Node
 from pydantic import BaseModel
 
 from ..models import FlatLayerToken, KritaLayerType
+
+LOGGER = logging.getLogger(__name__)
 
 
 class LayerUtils:
@@ -182,51 +185,87 @@ class LayerUtils:
         details = cls._rebase_insertion_position(path, current_tokens)
         return details[0] if details is not None else None
 
+    @staticmethod
+    def _root_insertion_path(document: Document) -> "LayerRelativePath | None":
+        root = document.rootNode()
+        if root is None:
+            return None
+        return LayerRelativePath(parent=root, sibling=None)
+
     @classmethod
     def insert_node(cls, document: Document, node: Node, path: list[FlatLayerToken]) -> None:
         relative_path = cls.rebase_path(document, path)
         if relative_path is None:
-            message = "The rebased output insertion position is no longer valid"
-            raise ValueError(message)
-
-        if not relative_path.parent.addChildNode(node, relative_path.sibling):
-            message = "Krita rejected the generated layer insertion"
+            message = "Krita's document root is unavailable; the generated layer cannot be inserted"
             raise RuntimeError(message)
+
+        try:
+            inserted = relative_path.parent.addChildNode(node, relative_path.sibling)
+        except RuntimeError:
+            if node.parentNode() is not None:
+                return
+            LOGGER.exception("Krita could not insert the generated layer at its saved position")
+
+            relative_path = cls._root_insertion_path(document)
+            if relative_path is None or not relative_path.parent.addChildNode(node, None):
+                message = "Krita rejected the generated layer at both its saved position and the document root"
+                raise RuntimeError(message) from None
+            return
+
+        if inserted or node.parentNode() is not None:
+            return
+
+        if relative_path.sibling is not None:
+            LOGGER.warning("Krita rejected the saved insertion position; retrying at the document root")
+            root_path = cls._root_insertion_path(document)
+            if root_path is not None and root_path.parent.addChildNode(node, None):
+                return
+
+        message = "Krita rejected the generated layer insertion at its saved position and document root"
+        raise RuntimeError(message)
 
     @classmethod
     def rebase_path(cls, document: "Document", path: list[FlatLayerToken]) -> "LayerRelativePath | None":
-        roots = document.topLevelNodes()
-        current_tokens = cls.to_flat_tokens(roots)
-        details = cls._rebase_insertion_position(path, current_tokens)
-        if details is None:
+        root_path = cls._root_insertion_path(document)
+        if root_path is None:
             return None
 
-        _rebased, parent_token, sibling_token = details
-        all_layers = cls.flatten_tree(roots)
+        try:
+            roots = document.topLevelNodes()
+            current_tokens = cls.to_flat_tokens(roots)
+            details = cls._rebase_insertion_position(path, current_tokens)
+            if details is None:
+                LOGGER.warning("The saved insertion position is no longer valid; inserting the generated layer at the document root")
+                return root_path
 
-        if parent_token is None:
-            parent = document.rootNode()
-        else:
-            parent = next(
-                (layer for layer in all_layers if str(layer.uniqueId()) == str(parent_token.quuid)),
+            _rebased, parent_token, sibling_token = details
+            all_layers = cls.flatten_tree(roots)
+
+            if parent_token is None:
+                parent = document.rootNode()
+            else:
+                parent = next(
+                    (layer for layer in all_layers if str(layer.uniqueId()) == str(parent_token.quuid)),
+                    None,
+                )
+
+            sibling = next(
+                (layer for layer in all_layers if str(layer.uniqueId()) == str(sibling_token.quuid)),
                 None,
             )
+            if parent is None or sibling is None:
+                LOGGER.warning("The saved insertion parent or sibling could not be resolved; inserting at the document root")
+                return root_path
 
-        if parent is None:
-            return None
+            sibling_parent = sibling.parentNode()
+            if sibling_parent is None or str(sibling_parent.uniqueId()) != str(parent.uniqueId()):
+                LOGGER.warning("The saved insertion sibling moved to a different parent; inserting at the document root")
+                return root_path
 
-        sibling = next(
-            (layer for layer in all_layers if str(layer.uniqueId()) == str(sibling_token.quuid)),
-            None,
-        )
-        if sibling is None:
-            return None
-
-        sibling_parent = sibling.parentNode()
-        if sibling_parent is None or str(sibling_parent.uniqueId()) != str(parent.uniqueId()):
-            return None
-
-        return LayerRelativePath(parent=parent, sibling=sibling)
+            return LayerRelativePath(parent=parent, sibling=sibling)
+        except Exception:
+            LOGGER.exception("Could not rebase the saved insertion position; inserting the generated layer at the document root")
+            return root_path
 
     @classmethod
     def rebase(  # noqa: C901, PLR0912
@@ -350,4 +389,4 @@ class FlatTokenAction(BaseModel):
 @dataclass
 class LayerRelativePath:
     parent: Node
-    sibling: Node
+    sibling: Node | None
