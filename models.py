@@ -45,11 +45,7 @@ def _migrate_legacy_save_image_state(value: object) -> object:
     if not isinstance(path, list):
         return state
 
-    marker_indices = [
-        index
-        for index, token in enumerate(path)
-        if isinstance(token, dict) and token.get("type") == "target"
-    ]
+    marker_indices = [index for index, token in enumerate(path) if isinstance(token, dict) and token.get("type") == "target"]
     if len(marker_indices) != 1:
         return state
 
@@ -64,11 +60,7 @@ def _migrate_legacy_save_image_state(value: object) -> object:
         return state
 
     previous = migrated_path[marker_index - 1]
-    if (
-        not isinstance(previous, dict)
-        or previous.get("type") not in {"layer", "group_end"}
-        or previous.get("quuid") is None
-    ):
+    if not isinstance(previous, dict) or previous.get("type") not in {"layer", "group_end"} or previous.get("quuid") is None:
         state["path"] = [{"quuid": None, "type": "insertion"}]
         return state
 
