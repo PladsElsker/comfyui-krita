@@ -307,14 +307,18 @@ class InsertionLineDelegate(QStyledItemDelegate):
         painter.save()
         color = option.palette.color(QPalette.ColorRole.Highlight)
 
+        lines: list[tuple[tuple[str, str], int]] = []
         if self._preview_line is not None and self._preview_line != self._selected_line:
-            target = self._preview_line
-            width = 2
-        else:
-            target = self._selected_line
-            width = 3
+            lines.append((self._preview_line, 2))
+        if self._selected_line is not None:
+            lines.append((self._selected_line, 3))
+        elif self._preview_line is not None:
+            lines.append((self._preview_line, 2))
 
-        if target is not None and target[0] == node_id:
+        for target, width in lines:
+            if target[0] != node_id:
+                continue
+
             side = target[1]
             y = option.rect.top() + 1 if side == "above" else option.rect.bottom() - 1
             painter.setPen(QPen(color, width))
