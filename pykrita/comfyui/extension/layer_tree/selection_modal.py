@@ -525,6 +525,9 @@ class InsertionPositionDialog(QDialog):
             return None
         node_id = str(node_id)
 
+        if self._is_group_branch_hit(item, point):
+            return None
+
         item_rect = self.tree.visualItemRect(item)
         if item_rect.isEmpty():
             return None
@@ -533,6 +536,19 @@ class InsertionPositionDialog(QDialog):
         if position_index is None:
             return None
         return node_id, side, position_index
+
+    def _is_group_branch_hit(self, item: QTreeWidgetItem, point: object) -> bool:
+        if item.childCount() == 0:
+            return False
+
+        depth = 0
+        parent = item.parent()
+        while parent is not None and parent is not self.tree.invisibleRootItem():
+            depth += 1
+            parent = parent.parent()
+
+        branch_width = (depth + 1) * self.tree.indentation()
+        return point.x() < branch_width
 
     def eventFilter(self, watched: object, event: QEvent) -> bool:  # noqa: N802
         if watched is self.tree.viewport():
@@ -544,10 +560,12 @@ class InsertionPositionDialog(QDialog):
                 self._line_delegate.set_preview_line(line)
             elif event.type() == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
                 target = self._target_at(event.pos())
-                if target is not None:
-                    self._selected_position = (target[0], target[1])
-                    self._line_delegate.set_selected_line(self._line_for_position(*self._selected_position))
-                    self._ok_button.setEnabled(self.selected_path() is not None)
+                if target is None:
+                    return False
+
+                self._selected_position = (target[0], target[1])
+                self._line_delegate.set_selected_line(self._line_for_position(*self._selected_position))
+                self._ok_button.setEnabled(self.selected_path() is not None)
                 return True
 
         return super().eventFilter(watched, event)
