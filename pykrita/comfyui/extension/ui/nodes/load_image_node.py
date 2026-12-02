@@ -207,7 +207,7 @@ class LoadImageNode(ComfyUiNode):
         self.edit_button.setToolTip("Select layers")
         self.edit_button.setFixedSize(24, 24)
         self.edit_button.setMouseTracking(True)
-        self.edit_button.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+        self.edit_button.setAttribute(Qt.WidgetAttribute.WA_Hover, on=True)
         self.edit_button.clicked.connect(self._toggle_editing)
         self.set_action_buttons([self.edit_button])
         self.edit_button.raise_()
