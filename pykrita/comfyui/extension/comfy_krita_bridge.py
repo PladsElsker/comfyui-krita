@@ -5,6 +5,7 @@ import threading
 from io import BytesIO
 from zipfile import ZIP_STORED, ZipFile
 
+from krita import Document, Node
 from PyQt5.QtCore import (
     QObject,
     QRunnable,
