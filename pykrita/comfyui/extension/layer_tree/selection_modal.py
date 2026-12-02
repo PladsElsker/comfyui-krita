@@ -367,6 +367,13 @@ class InsertionPositionDialog(QDialog):
                             if position_index == marker_index
                         ),
                         None,
+                    ) or next(
+                        (
+                            (node_id, "below")
+                            for node_id, position_index in self._below_position_indices.items()
+                            if position_index == marker_index
+                        ),
+                        None,
                     )
 
         self.setWindowTitle("Choose insertion position")
