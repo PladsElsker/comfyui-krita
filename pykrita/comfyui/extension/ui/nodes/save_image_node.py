@@ -84,11 +84,11 @@ class SaveImageNode(ComfyUiNode):
         else:
             incoming_path = self._not_set_path()
 
-        changed = incoming_path != self.insertion_path
+        # NodeListWidget registers this same state object immediately after apply().
+        # Normalize it in place so the cached state cannot overwrite the rebased path.
+        state.path = incoming_path
         self.insertion_path = incoming_path
         self._update_position_info(is_set=self._path_is_configured(self.insertion_path))
-        if changed:
-            self._consolidate_state()
 
     def _toggle_position_editing(self, _checked: bool) -> None:
         if self._modal_active:
