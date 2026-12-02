@@ -105,6 +105,14 @@ class SaveImageState(BaseModel):
             raise ValueError(message)
         return self
 
+    @property
+    def has_insertion_position(self) -> bool:
+        marker_indices = [index for index, token in enumerate(self.path) if token.type == "insertion"]
+        if len(marker_indices) != 1 or marker_indices[0] == 0:
+            return False
+        anchor = self.path[marker_indices[0] - 1]
+        return anchor.type in {"layer", "group_end"} and anchor.quuid is not None
+
 
 class LoadImageState(BaseModel):
     id: str
