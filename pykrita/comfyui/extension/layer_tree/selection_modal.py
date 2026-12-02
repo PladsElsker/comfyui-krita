@@ -187,7 +187,7 @@ class LayerSelectionDialog(QDialog):
             return
 
         self._restore_selection()
-        self._original_selected_ids = tuple(str(node.uniqueId()) for node in self._normalized_nodes(self._selected_ids))
+        self._original_selected_ids = tuple(str(node.uniqueId()) for node in self.selected_nodes())
         self._population_complete = True
         self._ok_button.setEnabled(False)
         self.search_input.setEnabled(True)
