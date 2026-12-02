@@ -122,6 +122,25 @@ class LayerUtils:
             expanded.extend(current_tokens[start : end + 1])
         return expanded
 
+    @staticmethod
+    def _marker_parent_id(
+        tokens: list[FlatLayerToken],
+        marker_index: int,
+    ) -> tuple[bool, str | None]:
+        """Return the enclosing group for the marker, validating group boundaries."""
+        parents: list[str] = []
+        for token in tokens[:marker_index]:
+            node_id = str(token.quuid) if token.quuid is not None else None
+            if token.type == "group_start":
+                if node_id is None:
+                    return False, None
+                parents.append(node_id)
+            elif token.type == "group_end":
+                if not parents or parents[-1] != node_id:
+                    return False, None
+                parents.pop()
+        return True, parents[-1] if parents else None
+
     @classmethod
     def _rebase_insertion_position(
         cls,
@@ -141,6 +160,15 @@ class LayerUtils:
         # No sibling means the marker is at the end of that sibling list.
         if sibling_token is None or sibling_token.type not in {"layer", "group_end"} or sibling_token.quuid is None:
             return None
+
+        marker_index = cls._insertion_marker_index(rebased)
+        valid_parent, actual_parent_id = cls._marker_parent_id(rebased, marker_index)
+        expected_parent_id = str(parent_token.quuid) if parent_token is not None and parent_token.quuid is not None else None
+        if not valid_parent or actual_parent_id != expected_parent_id:
+            return None
+        if parent_token is not None and parent_token.type != "group_start":
+            return None
+
         return rebased, parent_token, sibling_token
 
     @classmethod
