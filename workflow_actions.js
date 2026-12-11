@@ -301,8 +301,12 @@ export async function sendWorkflow(skipCondition=false) {
 
 export function getActiveTabName() {
     const tabGroupElement = document.querySelector(COMFY_TABS_CONTAINER_SELECTOR);
-    const tabElements = tabGroupElement?.querySelector(COMFY_ACTIVE_TAB_SELECTOR);
-    return tabElements?.textContent?.trim() ?? previousTabName;
+    if(!tabGroupElement) return previousTabName;
+
+    const tabElements = tabGroupElement.querySelector(COMFY_ACTIVE_TAB_SELECTOR);
+    if(tabElements) return tabElements.textContent?.trim() ?? previousTabName;
+
+    return tabGroupElement.querySelector('[role="tab"]') ? previousTabName : null;
 }
 
 

@@ -62,33 +62,26 @@ def test__given_si1_workflow_loaded__when_css_selecting_active_workflow_tab__the
     assert len(active_workflow_tab) > 0, "active workflow tab not found"
 
 
-def test__given_no_workflow_tab_open__when_get_active_tab_name__then_last_known_tab_name_is_returned(si1_workflow: Page) -> None:
+def test__given_no_workflow_tab_open__when_get_active_tab_name__then_none_is_returned(si1_workflow: Page) -> None:
     tab_state = si1_workflow.evaluate(
         """
         async () => {
             const workflow_actions_module = await import('/extensions/comfyui-krita/workflow_actions.js');
             const tabs_container = document.querySelector(workflow_actions_module.COMFY_TABS_CONTAINER_SELECTOR);
-            const active_tab = tabs_container?.querySelector(workflow_actions_module.COMFY_ACTIVE_TAB_SELECTOR);
-            const last_known_tab_name = active_tab?.textContent?.trim();
-
-            if (!last_known_tab_name) {
-                throw new Error("expected an active workflow tab before simulating no open tabs");
-            }
 
             await workflow_actions_module.sendWorkflow(true);
             tabs_container.replaceChildren();
 
             return {
-                has_open_tab: tabs_container.querySelector(workflow_actions_module.COMFY_ACTIVE_TAB_SELECTOR) !== null,
-                last_known_tab_name,
+                has_open_tab: tabs_container.querySelector('[role="tab"]') !== null,
                 active_tab_name: workflow_actions_module.getActiveTabName(),
             };
         }
         """,
     )
 
-    assert tab_state["has_open_tab"] is False, "expected no active workflow tab"
-    assert tab_state["active_tab_name"] == tab_state["last_known_tab_name"], "last known workflow tab name should be retained when no tab is open"
+    assert tab_state["has_open_tab"] is False, "expected no workflow tabs to be open"
+    assert tab_state["active_tab_name"] is None, "no active workflow name should be returned when no tab is open"
 
 
 def test__given_default_page_loaded__when_get_active_tab_name__then_active_tab_name_is_not_none(default_page: Page) -> None:
