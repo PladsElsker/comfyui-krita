@@ -50,8 +50,8 @@ def test__given_default_page_loaded__when_css_selecting_workflow_tabs_container_
     assert len(workflow_tabs_container) > 0, "workflow-tabs-container missing"
 
 
-def test__given_default_page_loaded__when_css_selecting_active_workflow_tab__then_active_workflow_tab_exists(default_page: Page) -> None:
-    active_workflow_tab = default_page.evaluate(
+def test__given_si1_workflow_loaded__when_css_selecting_active_workflow_tab__then_active_workflow_tab_exists(si1_workflow: Page) -> None:
+    active_workflow_tab = si1_workflow.evaluate(
         """
         async () => {
             const workflow_actions_module = await import('/extensions/comfyui-krita/workflow_actions.js');
